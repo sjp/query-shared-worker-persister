@@ -60,7 +60,10 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: ${{ matrix.node-version }}
-          cache: npm
+          # No cache on the experimental leg: setting it up runs
+          # `npm config get cache`, which hits the devEngines check below
+          # before the step that relaxes it.
+          cache: ${{ !matrix.experimental && 'npm' || '' }}
       # `latest` can resolve to a Node prerelease (such as a 27.0.0 alpha), and
       # npm's devEngines check matches semver ranges without prereleases, so
       # `>=24` would refuse it and no test would run. Relax the check to a
