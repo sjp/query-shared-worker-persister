@@ -33,7 +33,7 @@ The source for the react application is available on [GitHub](https://github.com
 - [Security considerations](#security-considerations)
 - [Guides](#guides)
   - [Other frameworks](#other-frameworks)
-  - [Per-query persistence](#per-query-persistence) · [What the wrapper does with `prefix`](#what-the-wrapper-does-with-prefix)
+  - [Per-query persistence](#per-query-persistence) · [Removing stale entries](#removing-stale-entries) · [What the wrapper does with `prefix`](#what-the-wrapper-does-with-prefix)
   - [Bundler requirements](#bundler-requirements) · [Hosting the worker yourself](#hosting-the-worker-yourself)
   - [Browser support](#browser-support) · [Server-side rendering](#server-side-rendering)
   - [Disposal](#disposal)
@@ -230,6 +230,22 @@ await queryPersister.restoreQueries(queryClient);
 ```
 
 Use this _instead of_ `PersistQueryClientProvider` and `createSharedWorkerPersister`, not alongside them; running both persists the same data twice under different keys. Note that the API it wraps is marked experimental by TanStack and its shape may change in a minor release, which is why this one carries the same prefix on its name.
+
+#### Removing stale entries
+
+Nothing in the worker limits how much it holds, so with a key per query hash the store grows with every distinct query an app persists: each search term, page number or id is a key of its own. `maxAge` doesn't remove those keys by itself. An expired entry is deleted only when something reads it — `persisterFn` when that query is next used, or `restoreQueries`, which drops the expired entries it passes over. `restoreQueries` runs once, at startup, and the worker outlives any one tab: as long as one tab on the origin stays open, the keys written after it started stay in memory, used or not.
+
+`persisterGc` reads every entry under the persister's `prefix` and deletes the ones that are older than `maxAge`, carry a different `buster`, or no longer deserialise. Call it on an interval for as long as the app runs:
+
+```typescript
+const PERSISTER_GC_INTERVAL = 1000 * 60 * 10; // 10 minutes
+
+setInterval(() => {
+  void queryPersister.persisterGc();
+}, PERSISTER_GC_INTERVAL);
+```
+
+It only removes this persister's own keys, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
 
 #### What the wrapper does with `prefix`
 
