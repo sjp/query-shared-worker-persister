@@ -125,3 +125,29 @@ jobs:
       # Called directly rather than through `npm run test:browser`, whose own
       # `--project browser` already selects every instance.
       - run: npx vitest run --project "browser (${{ matrix.browser }}*"
+
+  # Packs this exact build, installs the tarball into a small app the way a
+  # consumer would, and checks in Chromium that Vite and webpack production
+  # builds and the Vite dev server all emit a worker that two pages share. The
+  # fixture's bundlers float within their majors, so a new release that stops
+  # emitting the worker shows up here.
+  bundlers:
+    name: Consumer bundlers
+    needs: lint-build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - uses: ./.github/actions/install-playwright
+        with:
+          browsers: chromium
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - run: npm run test:bundlers
