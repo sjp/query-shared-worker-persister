@@ -95,10 +95,18 @@ jobs:
       - run: npm run check:types-consumer
       - run: npm run test:node
 
+  # One leg per engine, so a failure names the browser behind it and each leg
+  # downloads only the browser it runs. The Chromium leg covers both Chromium
+  # instances, with and without the MessagePort close event.
   browser:
-    name: Browser tests
+    name: Browser tests (${{ matrix.browser }})
     needs: lint-build
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
 
     steps:
       - uses: actions/checkout@v7
@@ -107,15 +115,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
+      - uses: ./.github/actions/install-playwright
         with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - run: npm run playwright:install
+          browsers: ${{ matrix.browser }}
       - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist/
-      - run: npm run test:browser
+      # Called directly rather than through `npm run test:browser`, whose own
+      # `--project browser` already selects every instance.
+      - run: npx vitest run --project "browser (${{ matrix.browser }}*"

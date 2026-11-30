@@ -1,0 +1,29 @@
+name: Install Playwright browsers
+description: >
+  Install the named Playwright browsers and their system dependencies, caching
+  the browser downloads between runs. Needs the repository checked out and its
+  npm dependencies installed, since the Playwright version comes from the
+  lockfile.
+
+inputs:
+  browsers:
+    description: Space-separated Playwright browser names, e.g. "chromium firefox webkit".
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # Keyed on the browser set as well as the lockfile, so a job installing
+    # one browser and a job installing three don't trade a cache that is
+    # missing what the other needs.
+    - name: Cache Playwright browsers
+      uses: actions/cache@v6
+      with:
+        path: ~/.cache/ms-playwright
+        key: playwright-${{ runner.os }}-${{ inputs.browsers }}-${{ hashFiles('package-lock.json') }}
+        restore-keys: playwright-${{ runner.os }}-${{ inputs.browsers }}-
+    # Runs even on a cache hit: the system libraries the browsers need live
+    # outside the cache, and a browser already downloaded is skipped.
+    - name: Install browsers
+      shell: bash
+      run: npx playwright install --with-deps ${{ inputs.browsers }}
