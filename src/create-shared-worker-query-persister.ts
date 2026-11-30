@@ -3,12 +3,8 @@ import {
   PERSISTER_KEY_PREFIX,
 } from "@tanstack/query-persist-client-core";
 import type { StoragePersisterOptions } from "@tanstack/query-persist-client-core";
-import { createSharedWorkerStorage } from "./shared-worker-storage";
-import type {
-  PortAdapter,
-  SharedWorkerStorage,
-  SharedWorkerStorageError,
-} from "./shared-worker-storage";
+import { createSharedWorkerStorage, splitConnectionOptions } from "./shared-worker-storage";
+import type { SharedWorkerConnectionOptions, SharedWorkerStorage } from "./shared-worker-storage";
 
 /**
  * Options for {@link experimental_createQueryPersister}, minus the `storage` we
@@ -24,57 +20,8 @@ type QueryPersisterOptions = Omit<StoragePersisterOptions<string>, "storage">;
 /** What {@link experimental_createQueryPersister} hands back over a string store. */
 type QueryPersister = ReturnType<typeof experimental_createQueryPersister<string>>;
 
-export type CreateSharedWorkerQueryPersisterOptions = QueryPersisterOptions & {
-  /**
-   * Reject a request to the SharedWorker after this many ms. Default 10s. Worth
-   * raising on slow or heavily throttled pages and lowering when you would
-   * rather fall back to the network quickly.
-   *
-   * Must be greater than `0` and at most `2147483647` (about 24.8 days), or
-   * `Infinity` to wait indefinitely; anything else throws a `RangeError` here.
-   * See {@link createSharedWorkerStorage}'s `timeoutMs`.
-   */
-  timeoutMs?: number | undefined;
-  /**
-   * Give this app its own SharedWorker, and its own store, instead of sharing
-   * one with other apps that serve the same worker asset. Must not be `""`,
-   * which names the default worker and so shares it; that throws a `TypeError`
-   * here. Not an access boundary either — any same-origin script can open the
-   * same worker. See {@link createSharedWorkerStorage}'s `namespace`.
-   */
-  namespace?: string | undefined;
-  /**
-   * Load the worker from a URL you host yourself, instead of the
-   * `cache.worker.js` published beside this bundle. Only needed when your build
-   * can't copy that asset out of `node_modules`. Must be on the page's own
-   * origin; one that resolves elsewhere throws a `TypeError`. See
-   * {@link createSharedWorkerStorage}'s `workerUrl`.
-   */
-  workerUrl?: string | URL | undefined;
-  /**
-   * Dispose the underlying SharedWorker storage when this signal aborts. A
-   * convenience for callers that already have a signal to hang the lifetime on;
-   * the returned persister can also be disposed directly. See
-   * {@link createSharedWorkerStorage}'s `signal`.
-   */
-  signal?: AbortSignal | undefined;
-  /**
-   * Carry the protocol over this {@link PortAdapter} instead of constructing a
-   * `SharedWorker`, so an application wired up through this function can be
-   * tested against an in-process store. Supplying a port replaces worker
-   * construction entirely: `namespace` and `workerUrl` are ignored, no
-   * `SharedWorker` support check is made, and the persister never falls back to
-   * no-op. See {@link createSharedWorkerStorage}'s `port`.
-   */
-  port?: PortAdapter | undefined;
-  /**
-   * Receive the warnings and errors the storage would otherwise write to the
-   * console — the no-op fallback, a failed worker, a read that resolved empty —
-   * so they can go to your logger or error reporter instead. See
-   * {@link createSharedWorkerStorage}'s `onError`.
-   */
-  onError?: ((error: SharedWorkerStorageError) => void) | undefined;
-};
+export type CreateSharedWorkerQueryPersisterOptions = QueryPersisterOptions &
+  SharedWorkerConnectionOptions;
 
 /**
  * TanStack's per-query persister with the storage behind it attached, so the
@@ -139,14 +86,9 @@ export interface SharedWorkerQueryPersister extends QueryPersister {
 export function experimental_createSharedWorkerQueryPersister(
   options: CreateSharedWorkerQueryPersisterOptions = {},
 ): SharedWorkerQueryPersister {
-  const { timeoutMs, namespace, workerUrl, signal, port, onError, ...persisterOptions } = options;
+  const { connection, rest: persisterOptions } = splitConnectionOptions(options);
   const storage = createSharedWorkerStorage({
-    timeoutMs,
-    namespace,
-    workerUrl,
-    signal,
-    port,
-    onError,
+    ...connection,
     // TanStack joins `prefix` to each query hash with a `-`, and defaults the
     // prefix itself, so the filter is derived from the same two facts rather
     // than restated by the caller.

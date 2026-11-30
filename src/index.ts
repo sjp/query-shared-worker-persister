@@ -13,6 +13,7 @@ export {
   createSharedWorkerStorage,
   isSharedWorkerSupported,
   type PortAdapter,
+  type SharedWorkerConnectionOptions,
   type SharedWorkerStorage,
   SharedWorkerStorageError,
   type SharedWorkerStorageErrorCode,

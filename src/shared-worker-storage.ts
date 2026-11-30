@@ -219,6 +219,45 @@ export interface CreateSharedWorkerStorageOptions {
 }
 
 /**
+ * The options of {@link CreateSharedWorkerStorageOptions} that the persister
+ * factories accept alongside TanStack's own and pass through to the storage
+ * they build. `entriesPrefix` is not among them: the per-query persister derives
+ * it from its `prefix`, and the whole-cache persister never reads `entries()`.
+ */
+export type SharedWorkerConnectionOptions = Pick<
+  CreateSharedWorkerStorageOptions,
+  "timeoutMs" | "namespace" | "workerUrl" | "signal" | "port" | "onError"
+>;
+
+/**
+ * Separate a persister factory's options into the connection options that
+ * configure its storage and the rest, which belong to the TanStack persister it
+ * wraps.
+ */
+export function splitConnectionOptions<T extends SharedWorkerConnectionOptions>(
+  options: T,
+): {
+  connection: SharedWorkerConnectionOptions;
+  rest: Omit<T, keyof SharedWorkerConnectionOptions>;
+} {
+  const { timeoutMs, namespace, workerUrl, signal, port, onError, ...rest } = options;
+  // The `Record` half requires every key to be listed, so an option added to
+  // `SharedWorkerConnectionOptions` but not destructured above is a type error
+  // here, rather than one that falls through `rest` to TanStack, which would
+  // silently ignore it.
+  const connection: SharedWorkerConnectionOptions &
+    Record<keyof SharedWorkerConnectionOptions, unknown> = {
+    timeoutMs,
+    namespace,
+    workerUrl,
+    signal,
+    port,
+    onError,
+  };
+  return { connection, rest };
+}
+
+/**
  * Reports whether the `SharedWorker` API exists in this environment. Call this
  * to decide up front whether to wire up the persister at all; if you build the
  * storage anyway in an unsupported environment it degrades to a no-op (see

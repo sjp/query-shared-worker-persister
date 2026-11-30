@@ -24,6 +24,7 @@ import {
   isSharedWorkerSupported,
   type PortAdapter,
   PROTOCOL_VERSION,
+  type SharedWorkerConnectionOptions,
   type SharedWorkerPersister,
   type SharedWorkerQueryPersister,
   type SharedWorkerStorage,
@@ -85,7 +86,7 @@ declare const configured: boolean;
 // to hang on. Every value here is `T | undefined`, so under
 // `exactOptionalPropertyTypes` these objects only stay assignable while each
 // option's type spells out `| undefined` alongside its `?`.
-const shared = {
+const shared: SharedWorkerConnectionOptions = {
   timeoutMs: configured ? 5_000 : undefined,
   namespace: configured ? "consumer" : undefined,
   workerUrl: configured ? new URL("cache.worker.js", location.href) : undefined,

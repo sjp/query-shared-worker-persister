@@ -18,6 +18,11 @@ history, so they summarise the visible behaviour rather than every change.
   CI now checks every change against real Vite and webpack 5 consumer builds and the Vite dev
   server, installing the packed tarball and confirming in a browser that the emitted worker loads
   and is shared between pages.
+- `SharedWorkerConnectionOptions` is now exported: the options both persister factories pass
+  through to their storage (`timeoutMs`, `namespace`, `workerUrl`, `signal`, `port` and
+  `onError`). `CreateSharedWorkerPersisterOptions` and `CreateSharedWorkerQueryPersisterOptions`
+  are now built from it, so these options show the full documentation from
+  `CreateSharedWorkerStorageOptions` in editors.
 
 ### Changed
 
