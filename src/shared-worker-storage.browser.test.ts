@@ -202,11 +202,25 @@ describe("a real SharedWorker", () => {
   });
 });
 
+/**
+ * A worker script URL that 404s, different on every call. Each test needs a
+ * load failure of its own: Firefox attaches a new connection to a worker whose
+ * script already failed to load, if another connection to it is still open or
+ * has only just closed, without ever firing `error` at it — so a test reusing
+ * the previous test's URL would wait out its timeout instead of seeing the
+ * failure it is about.
+ */
+let missingSeq = 0;
+function missingWorkerUrl() {
+  missingSeq += 1;
+  return `/definitely-missing/cache.worker.js?${String(missingSeq)}`;
+}
+
 describe("a worker whose script cannot be loaded", () => {
   it("fails every request straight away and reports the failure once", async () => {
     const { reported, onError } = recorder();
     const storage = open({
-      workerUrl: "/definitely-missing/cache.worker.js",
+      workerUrl: missingWorkerUrl(),
       // Far above the test timeout, so nothing below can settle by timing out:
       // every assertion here is about the load failure itself. Chromium builds
       // the SharedWorker without complaint and only fires `error` once it has
@@ -232,7 +246,7 @@ describe("a worker whose script cannot be loaded", () => {
   });
 
   it("reports nothing when the storage was disposed before the load failed", async () => {
-    const workerUrl = "/definitely-missing/cache.worker.js";
+    const workerUrl = missingWorkerUrl();
     const { reported, onError } = recorder();
     const storage = open({ workerUrl, timeoutMs: 30_000, onError });
 
@@ -319,37 +333,80 @@ describe("a worker hosted at an explicit workerUrl", () => {
   });
 });
 
+/**
+ * Whether this browser tells a port that its worker has gone. Chromium does
+ * only behind the `MessagePortCloseEvent` Blink flag, which one of the browser
+ * instances launches it with; the others run without the event, so between
+ * them both branches below run on every pass of the suite.
+ */
+const closeEventSupported = "onclose" in MessagePort.prototype;
+
 describe("a worker that stops after it started", () => {
-  it("fails requests straight away and reports the closed connection once", async () => {
-    // Asserted rather than left to fail as a timeout: the whole test rests on
-    // this browser firing `close` at a port whose worker is gone, which it does
-    // only with the flag the browser project launches it with.
-    expect("onclose" in MessagePort.prototype).toBe(true);
-    const workerUrl = closingWorkerUrl();
-    const { reported, onError } = recorder();
-    try {
-      const storage = open({
-        workerUrl,
-        // Far above the test timeout, so nothing here can settle by timing out:
-        // a request that fails did so because the port reported the worker gone.
-        timeoutMs: 30_000,
-        onError,
-      });
+  it.runIf(closeEventSupported)(
+    "fails requests straight away and reports the closed connection once",
+    async () => {
+      const workerUrl = closingWorkerUrl();
+      const { reported, onError } = recorder();
+      try {
+        const storage = open({
+          workerUrl,
+          // Far above the test timeout, so nothing here can settle by timing
+          // out: a request that fails did so because the port reported the
+          // worker gone.
+          timeoutMs: 30_000,
+          onError,
+        });
 
-      const error = await rejectionFrom(
-        () => storage.setItem(uniqueKey("closed"), "v"),
-        bundle.SharedWorkerStorageError,
-      );
+        const error = await rejectionFrom(
+          () => storage.setItem(uniqueKey("closed"), "v"),
+          bundle.SharedWorkerStorageError,
+        );
 
-      expect(error.code).toBe("transport");
-      // Terminal, like a worker that never started: a later read doesn't wait
-      // for an answer that can't come, and resolving it empty is not reported
-      // a second time.
-      await expect(storage.getItem(uniqueKey("closed"))).resolves.toBeNull();
-      expect(reported).toHaveLength(1);
-      expect(reported[0]?.code).toBe("transport");
-    } finally {
-      URL.revokeObjectURL(workerUrl);
-    }
-  });
+        expect(error.code).toBe("transport");
+        // Terminal, like a worker that never started: a later read doesn't
+        // wait for an answer that can't come, and resolving it empty is not
+        // reported a second time.
+        await expect(storage.getItem(uniqueKey("closed"))).resolves.toBeNull();
+        expect(reported).toHaveLength(1);
+        expect(reported[0]?.code).toBe("transport");
+      } finally {
+        URL.revokeObjectURL(workerUrl);
+      }
+    },
+  );
+
+  it.skipIf(closeEventSupported)(
+    "leaves each request to time out where the browser has no close event",
+    async () => {
+      const workerUrl = closingWorkerUrl();
+      const { reported, onError } = recorder();
+      try {
+        // Short enough that three requests waiting it out one after another
+        // fit well inside the test timeout, which is the point: without the
+        // event nothing tells the storage the worker is gone, so each request
+        // has to end at its own deadline rather than hang.
+        const storage = open({ workerUrl, timeoutMs: 300, onError });
+
+        const first = await rejectionFrom(
+          () => storage.setItem(uniqueKey("unannounced"), "v"),
+          bundle.SharedWorkerStorageError,
+        );
+        expect(first.code).toBe("timeout");
+
+        // Not terminal: the storage cannot tell a worker that is gone from one
+        // that is slow, so the next request is posted and waits out its own
+        // timeout too, and a read still resolves empty rather than rejecting.
+        await expect(storage.getItem(uniqueKey("unannounced"))).resolves.toBeNull();
+        const second = await rejectionFrom(
+          () => storage.setItem(uniqueKey("unannounced"), "v"),
+          bundle.SharedWorkerStorageError,
+        );
+        expect(second.code).toBe("timeout");
+        // Writes reach the caller as rejections; only the read is reported.
+        expect(reported.map((error) => error.code)).toEqual(["timeout"]);
+      } finally {
+        URL.revokeObjectURL(workerUrl);
+      }
+    },
+  );
 });

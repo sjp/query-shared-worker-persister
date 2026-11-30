@@ -26,11 +26,25 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({
-              launchOptions: { args: ["--enable-blink-features=MessagePortCloseEvent"] },
-            }),
+            provider: playwright(),
             screenshotFailures: false,
-            instances: [{ browser: "chromium" }],
+            // Every engine with a SharedWorker, and Chromium twice: once as it
+            // ships, without a `close` event on MessagePort, and once with the
+            // Blink flag that adds it, so the suite covers both how a terminated
+            // worker is noticed where the event exists and how requests time
+            // out where it doesn't.
+            instances: [
+              {
+                browser: "chromium",
+                name: "browser (chromium, close event)",
+                provider: playwright({
+                  launchOptions: { args: ["--enable-blink-features=MessagePortCloseEvent"] },
+                }),
+              },
+              { browser: "chromium" },
+              { browser: "firefox" },
+              { browser: "webkit" },
+            ],
           },
         },
       },

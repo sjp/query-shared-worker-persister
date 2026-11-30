@@ -58,7 +58,7 @@
     "fmt:fix": "oxfmt --write",
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
-    "playwright:install": "playwright install --with-deps chromium",
+    "playwright:install": "playwright install --with-deps chromium firefox webkit",
     "test": "vitest run",
     "test:browser": "vitest run --project browser",
     "test:node": "vitest run --project node",
