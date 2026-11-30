@@ -1,0 +1,12 @@
+{
+  // The tool configs run in Node, not in the browser, and are never shipped, so
+  // they get their own pass: no DOM libs, and no isolated declarations, which
+  // only matter for the library's public surface.
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ES2022"],
+    "declaration": false,
+    "isolatedDeclarations": false
+  },
+  "include": ["vitest.config.ts", "tsdown.config.ts"]
+}
