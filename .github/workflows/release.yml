@@ -8,7 +8,30 @@ on:
     tags: ["v*"]
 
 jobs:
+  # A tag that disagrees with the manifest would publish a version nobody can
+  # trace back to a commit, so stop before anything is built.
+  check-tag:
+    name: Check the tag matches package.json
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - run: |
+          tag="${GITHUB_REF_NAME#v}"
+          version="$(node --print "require('./package.json').version")"
+          if [ "$tag" != "$version" ]; then
+            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
+            exit 1
+          fi
+
+  # The same gates CI runs, because this is the build that ships: the tarball
+  # must come from source that formats, lints, type checks and passes tests.
+  checks:
+    needs: check-tag
+    uses: ./.github/workflows/checks.yml
+
   publish:
+    needs: checks
     runs-on: ubuntu-latest
 
     permissions:
@@ -22,18 +45,11 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
-      # A tag that disagrees with the manifest would publish a version nobody can
-      # trace back to a commit, so stop before anything is built.
-      - name: Check the tag matches package.json
-        run: |
-          tag="${GITHUB_REF_NAME#v}"
-          version="$(node --print "require('./package.json').version")"
-          if [ "$tag" != "$version" ]; then
-            echo "Tag $GITHUB_REF_NAME does not match package.json version $version" >&2
-            exit 1
-          fi
+      # Publish the build the checks ran against rather than building again.
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
       # A prerelease must not become the version `npm install` hands out, so the
       # dist-tag follows the version: a plain X.Y.Z publishes as `latest`, and a
       # version carrying a prerelease identifier publishes under that identifier
@@ -54,20 +70,6 @@ jobs:
           esac
           echo "Publishing $version under the $dist_tag dist-tag"
           echo "DIST_TAG=$dist_tag" >> "$GITHUB_ENV"
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - run: npm run playwright:install
-      # The same gates CI runs, because this is the build that ships: the tarball
-      # must come from source that formats, lints, type checks and passes tests.
-      - run: npm run check
-      - run: npm run build
-      - run: npm run check:package
-      - run: npm run check:types-consumer
-      - run: npm run test
       - name: List the files that will be published
         run: npm publish --dry-run --tag "$DIST_TAG"
       # Staged rather than published outright: the version is uploaded and held,
