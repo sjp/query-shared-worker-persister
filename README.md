@@ -34,7 +34,7 @@ The source for the react application is available on [GitHub](https://github.com
 - [Guides](#guides)
   - [Other frameworks](#other-frameworks)
   - [Per-query persistence](#per-query-persistence) · [Removing stale entries](#removing-stale-entries) · [What the wrapper does with `prefix`](#what-the-wrapper-does-with-prefix)
-  - [Bundler requirements](#bundler-requirements) · [Hosting the worker yourself](#hosting-the-worker-yourself)
+  - [Bundler requirements](#bundler-requirements) · [Vite's dev server](#vites-dev-server) · [Hosting the worker yourself](#hosting-the-worker-yourself)
   - [Browser support](#browser-support) · [Server-side rendering](#server-side-rendering)
   - [Disposal](#disposal)
   - [Request timeout](#request-timeout)
@@ -162,7 +162,7 @@ If the second tab fetches anyway, these are the usual reasons, in the order wort
 - **The console reports that the worker failed to load.** The worker asset didn't reach your build's output, so its URL 404s. [Bundler requirements](#bundler-requirements) covers which bundlers emit it and what to do when yours doesn't.
 - **Nothing is reported and `mode` is `"shared-worker"`.** The cache is being shared and the queries are refetching on top of it, which is what a `staleTime` of `0` does. Check that the client from step 2 is the one the app is rendering with.
 
-Try a production build as well as the dev server. Dependencies are resolved differently in each, so the worker asset can be emitted correctly by one and not the other.
+Try a production build as well as the dev server. Dependencies are resolved differently in each, so the worker asset can be emitted correctly by one and not the other. On Vite 7 or older the dev server needs one setting to find it; see [Vite's dev server](#vites-dev-server).
 
 ### Where to go from here
 
@@ -277,6 +277,21 @@ Two more constraints on the emitted file:
 - **Its URL is half the worker's identity.** Tabs share a store only while they load the worker from the same URL and under the same name — see [Which tabs share a worker](#which-tabs-share-a-worker).
 
 If the worker asset isn't there, the browser reports the load failure and the persister treats it as terminal — the error is logged once, and every request from then on fails immediately rather than waiting out its timeout (see [Browser support](#browser-support)). Queries still work; nothing is persisted or shared.
+
+#### Vite's dev server
+
+Vite 8 needs no configuration, in production builds or on the dev server. Earlier releases build correctly too, but their dev server pre-bundles dependencies into `node_modules/.vite/deps` without carrying the worker reference along, so the URL there points at a `cache.worker.js` that doesn't exist and the worker fails to load during development only. On Vite 7 or older, leave this package out of pre-bundling:
+
+```typescript
+// vite.config.ts
+import { defineConfig } from "vite";
+
+export default defineConfig({
+  optimizeDeps: { exclude: ["@sjpnz/query-shared-worker-persister"] },
+});
+```
+
+The setting does no harm on Vite 8, so a project moving between versions can keep it.
 
 #### Hosting the worker yourself
 

@@ -10,6 +10,15 @@ history, so they summarise the visible behaviour rather than every change.
 
 ## [Unreleased]
 
+### Added
+
+- The README's Bundler requirements now say what Vite needs: nothing on Vite 8, in production
+  builds or on the dev server, while the dev server of Vite 7 and older pre-bundles the package
+  without its worker and needs `optimizeDeps: { exclude: ["@sjpnz/query-shared-worker-persister"] }`.
+  CI now checks every change against real Vite and webpack 5 consumer builds and the Vite dev
+  server, installing the packed tarball and confirming in a browser that the emitted worker loads
+  and is shared between pages.
+
 ### Changed
 
 - The browser tests now run against real `SharedWorker`s in Firefox and WebKit as well as Chromium,
