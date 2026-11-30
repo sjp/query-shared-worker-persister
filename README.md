@@ -320,9 +320,9 @@ Changing it is also the only way to get new worker code running while tabs are s
 
 ### Browser support
 
-This package relies on [`SharedWorker`](https://developer.mozilla.org/en-US/docs/Web/API/SharedWorker), which is available in modern desktop browsers but **not** in some environments such as Chrome on Android and certain in-app webviews.
+This package relies on [`SharedWorker`](https://developer.mozilla.org/en-US/docs/Web/API/SharedWorker), which current desktop browsers, Firefox for Android and Safari on iOS 16 or later all provide. Chrome on Android gained it only in version 148, so older Android browsers built on Chromium and some in-app webviews still lack it; MDN's [compatibility table](https://developer.mozilla.org/en-US/docs/Web/API/SharedWorker#browser_compatibility) has the current picture.
 
-The worker is a module worker (`{ type: "module" }`), which browsers gained separately from — and later than — `SharedWorker` itself. Any browser current enough to matter has both, but a browser with `SharedWorker` and no module-worker support fails to start the worker rather than falling back, and is handled as a load failure below.
+The worker is a module worker (`{ type: "module" }`), which most browsers gained later than `SharedWorker` itself: Chrome and Edge in version 80 and Firefox in 114, while Safari 16 and Chrome on Android 148 shipped both at once. A browser with `SharedWorker` and no module-worker support — Firefox 113 or older, say — fails to start the worker rather than falling back, and is handled as a load failure below.
 
 When `SharedWorker` is unavailable, the persister degrades gracefully to a no-op storage: TanStack Query keeps working with its normal in-memory cache, just without cross-tab persistence. In a browser a single warning is reported, so the fallback is visible during development; outside one, where the API was never going to be there, nothing is reported ([server-side rendering](#server-side-rendering)). Either way `createSharedWorkerStorage` marks the storage it hands back `mode: "noop"`.
 
