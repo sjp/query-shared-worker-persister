@@ -258,6 +258,37 @@ export function splitConnectionOptions<T extends SharedWorkerConnectionOptions>(
 }
 
 /**
+ * The members both persister factories add to the TanStack persister they
+ * return, so the storage behind it can be released, and asked whether it
+ * persists anything at all, without holding the storage separately.
+ */
+export interface DisposablePersisterHandle {
+  /**
+   * `"shared-worker"` when a transport was established, `"noop"` when one could
+   * not be and nothing this persister saves is kept — the fallback taken when
+   * `SharedWorker` is missing or refuses to be constructed. Fixed for the life
+   * of the persister: a worker that fails *after* construction leaves this
+   * `"shared-worker"`, and is reported through
+   * {@link SharedWorkerConnectionOptions.onError} instead.
+   */
+  readonly mode: SharedWorkerStorage["mode"];
+  /**
+   * Dispose the underlying storage: settle its in-flight requests and close the
+   * port. Idempotent, and independent of any `signal` that was passed. The
+   * persister object stays callable afterwards — with the storage gone a
+   * restore resolves as though nothing were stored, and a save no longer
+   * reaches the worker.
+   */
+  dispose: () => void;
+  /**
+   * The same teardown as {@link DisposablePersisterHandle.dispose}, so a
+   * persister scoped to a block can be declared with `using`. Needs TypeScript
+   * 5.2 or newer to compile and `Symbol.dispose` at runtime.
+   */
+  [Symbol.dispose]: () => void;
+}
+
+/**
  * Reports whether the `SharedWorker` API exists in this environment. Call this
  * to decide up front whether to wire up the persister at all; if you build the
  * storage anyway in an unsupported environment it degrades to a no-op (see

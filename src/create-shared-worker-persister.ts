@@ -1,7 +1,10 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
 import type { Persister } from "@tanstack/query-persist-client-core";
 import { createSharedWorkerStorage, splitConnectionOptions } from "./shared-worker-storage";
-import type { SharedWorkerConnectionOptions, SharedWorkerStorage } from "./shared-worker-storage";
+import type {
+  DisposablePersisterHandle,
+  SharedWorkerConnectionOptions,
+} from "./shared-worker-storage";
 
 /** Options for {@link createAsyncStoragePersister}, minus the `storage` we supply. */
 type AsyncStoragePersisterOptions = Parameters<typeof createAsyncStoragePersister>[0];
@@ -13,31 +16,7 @@ export type CreateSharedWorkerPersisterOptions = Omit<AsyncStoragePersisterOptio
  * SharedWorker connection it opened can be released — and asked whether it
  * persists anything at all — without reaching for the storage itself.
  */
-export interface SharedWorkerPersister extends Persister {
-  /**
-   * `"shared-worker"` when a transport was established, `"noop"` when one could
-   * not be and nothing this persister saves is kept — the fallback taken when
-   * `SharedWorker` is missing or refuses to be constructed. Fixed for the life
-   * of the persister: a worker that fails *after* construction leaves this
-   * `"shared-worker"`, and is reported through
-   * {@link CreateSharedWorkerPersisterOptions.onError} instead.
-   */
-  readonly mode: SharedWorkerStorage["mode"];
-  /**
-   * Dispose the underlying storage: settle its in-flight requests and close the
-   * port. Idempotent, and independent of any `signal` that was passed. The
-   * persister object stays callable afterwards — with the storage gone a
-   * restore resolves as though nothing were stored, and a save no longer
-   * reaches the worker.
-   */
-  dispose: () => void;
-  /**
-   * The same teardown as {@link SharedWorkerPersister.dispose}, so a persister
-   * scoped to a block can be declared with `using`. Needs TypeScript 5.2 or
-   * newer to compile and `Symbol.dispose` at runtime.
-   */
-  [Symbol.dispose]: () => void;
-}
+export interface SharedWorkerPersister extends Persister, DisposablePersisterHandle {}
 
 /**
  * One-call convenience: build a SharedWorker-backed `AsyncStorage` and wrap it
