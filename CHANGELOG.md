@@ -60,6 +60,12 @@ history, so they summarise the visible behaviour rather than every change.
   tooling used to develop this repository, and now lives in `devEngines`, which npm checks only
   when working in the repository itself. The informational `packageManager` field is gone too.
 
+### Fixed
+
+- The README's steps for hosting the worker yourself now copy `cache.worker.js.map` along with
+  `cache.worker.js`. The script names its source map in a `sourceMappingURL` comment, so copying
+  the script alone left devtools requesting a missing map and warning about the 404.
+
 ## [0.3.0] - 2026-09-06
 
 ### Added

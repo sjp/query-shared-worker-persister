@@ -298,7 +298,7 @@ The setting does no harm on Vite 8, so a project moving between versions can kee
 
 #### Hosting the worker yourself
 
-For builds that can't trace the asset, copy `cache.worker.js` into whatever you serve and name it with `workerUrl`:
+For builds that can't trace the asset, copy `cache.worker.js` and its source map, `cache.worker.js.map`, into whatever you serve and name the script with `workerUrl`:
 
 ```typescript
 export const persister = createSharedWorkerPersister({
@@ -307,8 +307,10 @@ export const persister = createSharedWorkerPersister({
 ```
 
 ```shell
-cp node_modules/@sjpnz/query-shared-worker-persister/dist/cache.worker.js public/static/
+cp node_modules/@sjpnz/query-shared-worker-persister/dist/cache.worker.js* public/static/
 ```
+
+The script ends with a `sourceMappingURL` comment naming `cache.worker.js.map` beside it, so copying the script alone leaves devtools requesting a map that isn't there and warning about the 404. The comment names the map by its original file name, so keep `cache.worker.js.map` beside the script and under that name even if you rename the script. The subpath export below resolves only the script; the map sits next to whatever path it resolves to.
 
 The package also exports the subpath `@sjpnz/query-shared-worker-persister/cache.worker.js`, so a copy step that resolves rather than hard-codes a path — `import.meta.resolve("@sjpnz/query-shared-worker-persister/cache.worker.js")`, or a bundler plugin doing the same — keeps working if the published layout changes.
 
@@ -316,7 +318,7 @@ The URL must be on the page's own origin. One that resolves to another origin is
 
 It is an ES module and must be served as JavaScript. Every app that should share a store has to pass the same `workerUrl`, and changing it between deployments starts a fresh, empty worker — the same trade-off a content-hashed asset URL brings; [How sharing works](#how-sharing-works) covers what that means for open tabs.
 
-Changing it is also the only way to get new worker code running while tabs are still open, because a worker keeps the script the first tab to connect loaded and tabs opening later attach to it as it is ([Which tabs share a worker](#which-tabs-share-a-worker)). So if you take the copy step above and later update this package, name the file for the version you copied — `/static/cache.worker.1.2.3.js` — and accept the empty store that comes with the new URL. A path you keep fixed forever is the trade in the other direction: the cache survives every deployment, and the worker code turns over only once every tab has closed.
+Changing it is also the only way to get new worker code running while tabs are still open, because a worker keeps the script the first tab to connect loaded and tabs opening later attach to it as it is ([Which tabs share a worker](#which-tabs-share-a-worker)). So if you take the copy step above and later update this package, put the copy in a directory named for the version you copied — `/static/1.2.3/cache.worker.js`, with its map beside it — and accept the empty store that comes with the new URL. A path you keep fixed forever is the trade in the other direction: the cache survives every deployment, and the worker code turns over only once every tab has closed.
 
 ### Browser support
 
