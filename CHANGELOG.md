@@ -12,6 +12,11 @@ history, so they summarise the visible behaviour rather than every change.
 
 ### Added
 
+- Subpath entry points `@sjpnz/query-shared-worker-persister/storage`, `/persister` and
+  `/query-persister`, each exporting one factory and the types that go with it. `/query-persister`
+  and `/storage` don't import `@tanstack/query-async-storage-persister`, so an app on per-query
+  persistence, or using the storage on its own, no longer has to install it. The root import is
+  unchanged and still exports everything.
 - The README's Bundler requirements now say what Vite needs: nothing on Vite 8, in production
   builds or on the dev server, while the dev server of Vite 7 and older pre-bundles the package
   without its worker and needs `optimizeDeps: { exclude: ["@sjpnz/query-shared-worker-persister"] }`.
@@ -26,6 +31,9 @@ history, so they summarise the visible behaviour rather than every change.
 
 ### Changed
 
+- `@tanstack/query-async-storage-persister` is now an optional peer dependency, since only
+  `createSharedWorkerPersister` uses it. npm no longer installs it automatically: install it
+  yourself if you import from the package root or from `/persister`.
 - The browser tests now run against real `SharedWorker`s in Firefox and WebKit as well as Chromium,
   and in Chromium both with and without the `MessagePort` `close` event. The README's Browser
   support section now says which engines fire that event, and documents a Firefox case where a

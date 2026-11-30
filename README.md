@@ -40,6 +40,7 @@ The source for the react application is available on [GitHub](https://github.com
   - [Request timeout](#request-timeout)
   - [Diagnostics](#diagnostics)
 - [API](#api)
+  - [Entry points](#entry-points)
   - [`createSharedWorkerPersister(options?)`](#createsharedworkerpersisteroptions)
   - [`experimental_createSharedWorkerQueryPersister(options?)`](#experimental_createsharedworkerquerypersisteroptions)
   - [`createSharedWorkerStorage(options?)`](#createsharedworkerstorageoptions) · [Supplying your own port](#supplying-your-own-port)
@@ -63,7 +64,9 @@ npm install @sjpnz/query-shared-worker-persister @tanstack/react-query-persist-c
 
 `@tanstack/query-persist-client-core` 5.92.0 or newer and `@tanstack/query-async-storage-persister` 5.90.23 or newer are required (`@tanstack/react-query-persist-client` 5.90.23 is the first to bring in that `query-persist-client-core`). 5.92.0 is the first release whose per-query persister has everything this package's documentation relies on, `restoreQueries` and `removeQueries` included.
 
-`@tanstack/query-async-storage-persister` and `@tanstack/query-persist-client-core` are peer dependencies: this package's public types are expressed in terms of them, so your project supplies the single copy that has to match your TanStack Query version. `@tanstack/react-query-persist-client` already brings in `@tanstack/query-persist-client-core`, and npm installs missing peers automatically, so the command above is usually all that is needed. On pnpm or Yarn Classic, which leave peers to you, add `@tanstack/query-persist-client-core` to it.
+`@tanstack/query-async-storage-persister` and `@tanstack/query-persist-client-core` are peer dependencies: this package's public types are expressed in terms of them, so your project supplies the single copy that has to match your TanStack Query version. `@tanstack/react-query-persist-client` already brings in `@tanstack/query-persist-client-core`, and npm installs missing required peers automatically, so the command above is usually all that is needed. On pnpm or Yarn Classic, which leave peers to you, add `@tanstack/query-persist-client-core` to it.
+
+`@tanstack/query-async-storage-persister` is an optional peer, because only `createSharedWorkerPersister` uses it, and npm doesn't install optional peers for you: keep it in the install command above whenever you import from the package root or from `/persister`. An app that uses only [per-query persistence](#per-query-persistence) or the storage on its own can leave it out by importing from the `/query-persister` or `/storage` subpath instead (see [Entry points](#entry-points)).
 
 ### 2. Create the query client and the persister
 
@@ -204,12 +207,12 @@ unsubscribe();
 
 By default the persister serialises the whole dehydrated cache under a single key, so the last tab to write wins and everything another tab had cached is replaced (see [How sharing works](#how-sharing-works)). TanStack's experimental per-query persister avoids that by storing one key per query hash, which suits a shared store much better: two tabs caching different queries add to the same store instead of overwriting each other.
 
-Set it up with `experimental_createSharedWorkerQueryPersister`, in place of `createSharedWorkerPersister`:
+Set it up with `experimental_createSharedWorkerQueryPersister`, in place of `createSharedWorkerPersister`. Importing it from the `/query-persister` subpath, as below, means `@tanstack/query-async-storage-persister` doesn't have to be installed at all; the root import works too, but needs that package to resolve.
 
 ```typescript
 // query-client.ts
 import { QueryClient } from "@tanstack/react-query";
-import { experimental_createSharedWorkerQueryPersister } from "@sjpnz/query-shared-worker-persister";
+import { experimental_createSharedWorkerQueryPersister } from "@sjpnz/query-shared-worker-persister/query-persister";
 
 export const queryPersister = experimental_createSharedWorkerQueryPersister({
   // Every key this persister writes starts with `prefix`; give each app its own
@@ -255,7 +258,7 @@ The two halves can still be assembled by hand, with `createSharedWorkerStorage` 
 
 ```typescript
 import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";
-import { createSharedWorkerStorage } from "@sjpnz/query-shared-worker-persister";
+import { createSharedWorkerStorage } from "@sjpnz/query-shared-worker-persister/storage";
 
 const storage = createSharedWorkerStorage({ entriesPrefix: "MY_AWESOME_APP-" });
 const queryPersister = experimental_createQueryPersister({ storage, prefix: "MY_AWESOME_APP" });
@@ -444,7 +447,20 @@ if (persister.mode === "noop") {
 
 ## API
 
-Three entry points: `createSharedWorkerPersister` for the usual whole-cache setup, `experimental_createSharedWorkerQueryPersister` for [per-query persistence](#per-query-persistence), and `createSharedWorkerStorage` for the storage on its own — the building block underneath both.
+Three factories: `createSharedWorkerPersister` for the usual whole-cache setup, `experimental_createSharedWorkerQueryPersister` for [per-query persistence](#per-query-persistence), and `createSharedWorkerStorage` for the storage on its own — the building block underneath both.
+
+### Entry points
+
+Everything is exported from the package root. Each factory also has a subpath of its own, which resolves only the TanStack packages that factory uses:
+
+| Import path                                            | Exports                                                                                                                                                | Peers it needs                                                                                         |
+| ------------------------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------------------------------ |
+| `@sjpnz/query-shared-worker-persister`                 | everything below                                                                                                                                       | `@tanstack/query-persist-client-core` and `@tanstack/query-async-storage-persister`                    |
+| `@sjpnz/query-shared-worker-persister/persister`       | `createSharedWorkerPersister` and its types                                                                                                            | `@tanstack/query-persist-client-core` and `@tanstack/query-async-storage-persister`                    |
+| `@sjpnz/query-shared-worker-persister/query-persister` | `experimental_createSharedWorkerQueryPersister` and its types                                                                                          | `@tanstack/query-persist-client-core`                                                                  |
+| `@sjpnz/query-shared-worker-persister/storage`         | `createSharedWorkerStorage`, `isSharedWorkerSupported`, `SharedWorkerStorageError`, `PROTOCOL_VERSION` and the [types](#types) not tied to a persister | `@tanstack/query-persist-client-core`, for its types only: nothing from TanStack is loaded at run time |
+
+The subpaths export the same functions, classes and types as the root, so the two can be mixed in one app. The worker the storage starts is the same whichever path it is imported from.
 
 ### `createSharedWorkerPersister(options?)`
 
