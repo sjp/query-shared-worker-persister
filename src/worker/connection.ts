@@ -74,6 +74,11 @@ function readId(data: unknown): number | undefined {
   }
 }
 
+/** Whether `data` is a well-formed {@link StorageRequest} this worker can answer. */
+function isStorageRequest(data: unknown): data is StorageRequest {
+  return describeInvalidRequest(data) === undefined;
+}
+
 /**
  * Explain why `data` isn't a request this worker can serve, or return
  * `undefined` when it is one. Every field the store reads is checked, so past
@@ -87,11 +92,6 @@ function readId(data: unknown): number | undefined {
  * the clients it should go on serving. Its own version travels back on every
  * response instead, for the client to compare against the one it speaks.
  */
-/** Whether `data` is a well-formed {@link StorageRequest} this worker can answer. */
-function isStorageRequest(data: unknown): data is StorageRequest {
-  return describeInvalidRequest(data) === undefined;
-}
-
 function describeInvalidRequest(data: unknown): string | undefined {
   const message = asRecord(data);
   if (!message) {
