@@ -8,6 +8,10 @@ project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Versions up to and including 0.2.0 predate this file and were reconstructed from the commit
 history, so they summarise the visible behaviour rather than every change.
 
+Each version heading links to what changed in it. Releases from 0.3.0 on are tagged in the
+repository; earlier ones were published by hand without a tag, so their headings link to the
+version on npm instead.
+
 ## [Unreleased]
 
 ### Added
@@ -307,3 +311,12 @@ No 0.1.0 was released.
 
 - First published release: a TanStack Query persister backed by a `SharedWorker`, so tabs and
   windows on one origin share a query cache.
+
+[Unreleased]: https://github.com/sjp/query-shared-worker-persister/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/sjp/query-shared-worker-persister/releases/tag/v0.3.0
+[0.2.0]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.2.0
+[0.1.1]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.1.1
+[0.0.1-alpha4]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.0.1-alpha4
+[0.0.1-alpha3]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.0.1-alpha3
+[0.0.1-alpha2]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.0.1-alpha2
+[0.0.1-alpha1]: https://www.npmjs.com/package/@sjpnz/query-shared-worker-persister/v/0.0.1-alpha1
