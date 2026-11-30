@@ -60,6 +60,8 @@
     "lint:fix": "oxlint --fix",
     "playwright:install": "playwright install --with-deps chromium",
     "test": "vitest run",
+    "test:browser": "vitest run --project browser",
+    "test:node": "vitest run --project node",
     "test:watch": "vitest"
   },
   "devDependencies": {
