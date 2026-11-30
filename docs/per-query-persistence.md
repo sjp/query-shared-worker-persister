@@ -1,0 +1,60 @@
+# Per-query persistence
+
+By default the persister serialises the whole dehydrated cache under a single key, so the last tab to write wins and everything another tab had cached is replaced (see [How sharing works](how-sharing-works.md)). TanStack's experimental per-query persister avoids that by storing one key per query hash, which suits a shared store much better: two tabs caching different queries add to the same store instead of overwriting each other.
+
+Set it up with `experimental_createSharedWorkerQueryPersister`, in place of `createSharedWorkerPersister`. Importing it from the `/query-persister` subpath, as below, means `@tanstack/query-async-storage-persister` doesn't have to be installed at all; the root import works too, but needs that package to resolve.
+
+```typescript
+// query-client.ts
+import { QueryClient } from "@tanstack/react-query";
+import { experimental_createSharedWorkerQueryPersister } from "@sjpnz/query-shared-worker-persister/query-persister";
+
+export const queryPersister = experimental_createSharedWorkerQueryPersister({
+  // Every key this persister writes starts with `prefix`; give each app its own
+  // so apps sharing a worker don't restore each other's queries.
+  prefix: "MY_AWESOME_APP",
+  maxAge: 1000 * 60 * 60, // discard anything older on restore
+});
+
+export const queryClient = new QueryClient({
+  defaultOptions: { queries: { persister: queryPersister.persisterFn } },
+});
+```
+
+`persisterFn` only restores a query when that query is actually used, so it fills the cache lazily. To have the shared cache present from the first render — the point of sharing it across tabs — restore everything up front and await it before rendering:
+
+```typescript
+await queryPersister.restoreQueries(queryClient);
+```
+
+Use this _instead of_ `PersistQueryClientProvider` and `createSharedWorkerPersister`, not alongside them; running both persists the same data twice under different keys. Note that the API it wraps is marked experimental by TanStack and its shape may change in a minor release, which is why this one carries the same prefix on its name.
+
+## Removing stale entries
+
+Nothing in the worker limits how much it holds, so with a key per query hash the store grows with every distinct query an app persists: each search term, page number or id is a key of its own. `maxAge` doesn't remove those keys by itself. An expired entry is deleted only when something reads it — `persisterFn` when that query is next used, or `restoreQueries`, which drops the expired entries it passes over. `restoreQueries` runs once, at startup, and the worker outlives any one tab: as long as one tab on the origin stays open, the keys written after it started stay in memory, used or not.
+
+`persisterGc` reads every entry under the persister's `prefix` and deletes the ones that are older than `maxAge`, carry a different `buster`, or no longer deserialise. Call it on an interval for as long as the app runs:
+
+```typescript
+const PERSISTER_GC_INTERVAL = 1000 * 60 * 10; // 10 minutes
+
+setInterval(() => {
+  void queryPersister.persisterGc();
+}, PERSISTER_GC_INTERVAL);
+```
+
+It only removes this persister's own keys, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
+
+## What the wrapper does with `prefix`
+
+The per-query persister reads the entire store — on `restoreQueries`, on every garbage-collection pass and on `removeQueries` — and then keeps only the keys under its own `prefix`, which it joins to each query hash with a `-`. One worker's store holds every tab's entries, and every entry of any other app sharing that worker, so reading all of it copies the lot across the port to throw most of it away. So the wrapper builds its storage with `entriesPrefix` set to `prefix` followed by that `-` — `"MY_AWESOME_APP-"` above, `"tanstack-query-"` when you leave `prefix` alone — and the worker sends back only the matching pairs. This narrows what is transferred, not what is reachable: `getItem` and `setItem` on the storage still address the whole store, and any same-origin script can read all of it regardless (see [Security considerations](../README.md#security-considerations)).
+
+The two halves can still be assembled by hand, with `createSharedWorkerStorage` and TanStack's `experimental_createQueryPersister`, when you want a filter that isn't the persister's prefix — or none at all. Then the derivation above is yours to keep in step: `entriesPrefix` has to be the persister's `prefix` plus a `-`, and a mismatch is silent, because a listing that matches nothing is a valid answer and leaves `restoreQueries` restoring nothing.
+
+```typescript
+import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";
+import { createSharedWorkerStorage } from "@sjpnz/query-shared-worker-persister/storage";
+
+const storage = createSharedWorkerStorage({ entriesPrefix: "MY_AWESOME_APP-" });
+const queryPersister = experimental_createQueryPersister({ storage, prefix: "MY_AWESOME_APP" });
+```

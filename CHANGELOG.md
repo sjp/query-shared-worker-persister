@@ -21,7 +21,7 @@ version on npm instead.
   and `/storage` don't import `@tanstack/query-async-storage-persister`, so an app on per-query
   persistence, or using the storage on its own, no longer has to install it. The root import is
   unchanged and still exports everything.
-- The README's Bundler requirements now say what Vite needs: nothing on Vite 8, in production
+- The bundler requirements in the documentation now say what Vite needs: nothing on Vite 8, in production
   builds or on the dev server, while the dev server of Vite 7 and older pre-bundles the package
   without its worker and needs `optimizeDeps: { exclude: ["@sjpnz/query-shared-worker-persister"] }`.
   CI now checks every change against real Vite and webpack 5 consumer builds and the Vite dev
@@ -39,8 +39,8 @@ version on npm instead.
   `createSharedWorkerPersister` uses it. npm no longer installs it automatically: install it
   yourself if you import from the package root or from `/persister`.
 - The browser tests now run against real `SharedWorker`s in Firefox and WebKit as well as Chromium,
-  and in Chromium both with and without the `MessagePort` `close` event. The README's Browser
-  support section now says which engines fire that event, and documents a Firefox case where a
+  and in Chromium both with and without the `MessagePort` `close` event. The browser support
+  documentation now says which engines fire that event, and documents a Firefox case where a
   connection to a worker whose script already failed to load is never told so and waits out
   `timeoutMs` instead.
 - A worker answering in a wire protocol version this build doesn't speak is now terminal for the
@@ -63,6 +63,12 @@ version on npm instead.
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
   tooling used to develop this repository, and now lives in `devEngines`, which npm checks only
   when working in the repository itself. The informational `packageManager` field is gone too.
+- The guides, "Supplying your own port" and "How sharing works" moved from the README into
+  `docs/`, leaving the README to the introduction, getting started, security considerations and
+  a short API summary. The API summary no longer repeats every option's documentation, which
+  lives in the type declarations and so shows in editors. Browser support now names the
+  versions that added `SharedWorker` and module shared workers, including Chrome on Android 148,
+  and links to MDN's compatibility table.
 
 ### Fixed
 

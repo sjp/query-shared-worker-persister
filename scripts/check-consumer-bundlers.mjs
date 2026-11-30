@@ -34,7 +34,7 @@ const fixture = join(root, "scripts", "consumer-fixture");
 const WORKER_MARKER = "onconnect";
 
 // The dev server as a consumer runs it with no configuration at all, and with
-// the `optimizeDeps.exclude` the README gives for older Vite releases.
+// the `optimizeDeps.exclude` the documentation gives for older Vite releases.
 /** @type {[string, string[]][]} */
 const DEV_SERVER_CONFIGS = [
   ["with no configuration", []],

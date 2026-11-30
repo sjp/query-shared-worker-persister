@@ -9,7 +9,7 @@
 // reference and this file stops compiling.
 //
 // Beyond that it touches every named export at least once, in the way the
-// README shows, so an export that is renamed or dropped fails here rather than
+// documentation shows, so an export that is renamed or dropped fails here rather than
 // in an application. It is compiled twice, under the two configurations beside
 // it: once as an ordinary consumer, and once with `exactOptionalPropertyTypes`
 // and `noUncheckedIndexedAccess` on, which is the pass that sees an option
@@ -43,7 +43,7 @@ const version: number = PROTOCOL_VERSION;
 
 const supported: boolean = isSharedWorkerSupported();
 
-// A port that answers on its own, as the README's does. Writing the request and
+// A port that answers on its own, as the documentation's does. Writing the request and
 // response shapes out by hand is what pins them: a field renamed on either side
 // of the wire contract stops this from being a `PortAdapter` at all.
 const port: PortAdapter = {
