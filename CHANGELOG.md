@@ -10,6 +10,13 @@ history, so they summarise the visible behaviour rather than every change.
 
 ## [Unreleased]
 
+### Changed
+
+- The package no longer declares `engines`, so installing it on any Node version, including with
+  `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
+  tooling used to develop this repository, and now lives in `devEngines`, which npm checks only
+  when working in the repository itself. The informational `packageManager` field is gone too.
+
 ## [0.3.0] - 2026-09-06
 
 ### Added
