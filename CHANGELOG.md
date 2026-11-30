@@ -12,6 +12,11 @@ history, so they summarise the visible behaviour rather than every change.
 
 ### Changed
 
+- The browser tests now run against real `SharedWorker`s in Firefox and WebKit as well as Chromium,
+  and in Chromium both with and without the `MessagePort` `close` event. The README's Browser
+  support section now says which engines fire that event, and documents a Firefox case where a
+  connection to a worker whose script already failed to load is never told so and waits out
+  `timeoutMs` instead.
 - A worker answering in a wire protocol version this build doesn't speak is now terminal for the
   storage, like a worker that went away. The mismatch is reported once rather than on every read,
   requests still in flight settle at once (writes rejecting, reads resolving empty), and every
