@@ -37,6 +37,10 @@
  * and an older client never sends it. Nor does an optional field a peer that
  * doesn't know it can ignore and still answer correctly, as `entries`' `prefix`
  * does — the client narrows the reply by the same prefix either way.
+ *
+ * A bump also changes the name the client gives its `SharedWorker` (version 1
+ * is the only one that uses the bare name), so tabs on builds either side of it
+ * start separate workers rather than meeting one they can't talk to.
  */
 export const PROTOCOL_VERSION = 1;
 

@@ -2,6 +2,7 @@ import type { AsyncStorage } from "@tanstack/query-persist-client-core";
 import { createRequestChannel } from "./request-channel";
 import type { PortAdapter, RequestChannel } from "./request-channel";
 import { SharedWorkerStorageError } from "./storage-error";
+import { PROTOCOL_VERSION } from "./worker/protocol";
 import type { StorageEntries, StorageRequest, StorageResult } from "./worker/protocol";
 
 // The transport and the error type are defined next to the code that produces
@@ -15,11 +16,36 @@ export { SharedWorkerStorageError, type SharedWorkerStorageErrorCode } from "./s
 const PACKAGE_NAME = "@sjpnz/query-shared-worker-persister";
 
 /**
- * Base SharedWorker name; a `namespace` is appended to it. The name and the
- * worker's script URL together identify the worker, so tabs share a store only
- * when both match.
+ * Base SharedWorker name; see {@link workerName} for what is added to it. The
+ * name and the worker's script URL together identify the worker, so tabs share
+ * a store only when both match.
  */
 const WORKER_NAME = "TANSTACK_QUERY_SHARED_CACHE_WORKER";
+
+/**
+ * The name a storage gives its `SharedWorker`: {@link WORKER_NAME}, marked with
+ * the wire protocol version this build speaks, followed by the `namespace`
+ * when there is one.
+ *
+ * The version is part of the name so that tabs on builds speaking incompatible
+ * protocols never meet. A worker runs the script it was started with until
+ * every tab connected to it has closed, so without it a tab on a newer protocol
+ * would join an older worker it can't talk to — even with a `workerUrl` held
+ * stable across deployments — rather than starting a worker of its own.
+ * Version 1 keeps the bare name, which is the name every build made before the
+ * version was part of it uses, so those builds and this one go on sharing a
+ * worker; only a later version starts a new one.
+ *
+ * `protocolVersion` is a parameter only so the naming of a version other than
+ * this build's can be tested.
+ */
+export function workerName(
+  namespace: string | undefined,
+  protocolVersion: number = PROTOCOL_VERSION,
+): string {
+  const base = protocolVersion === 1 ? WORKER_NAME : `${WORKER_NAME}@v${protocolVersion}`;
+  return namespace === undefined || namespace === "" ? base : `${base}:${namespace}`;
+}
 
 // the longest delay `setTimeout` can hold
 const MAX_TIMEOUT_MS = 2_147_483_647;
@@ -833,8 +859,7 @@ function connectSharedWorker(
   try {
     worker = new SharedWorker(workerUrl ?? new URL("./cache.worker.js", import.meta.url), {
       type: "module",
-      name:
-        namespace === undefined || namespace === "" ? WORKER_NAME : `${WORKER_NAME}:${namespace}`,
+      name: workerName(namespace),
     });
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);

@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSharedWorkerStorage } from "./shared-worker-storage";
+import { createSharedWorkerStorage, workerName } from "./shared-worker-storage";
 import type {
   CreateSharedWorkerStorageOptions,
   SharedWorkerStorage,
@@ -12,6 +12,7 @@ import {
   withLocation,
   withSharedWorker,
 } from "./test-utils";
+import { PROTOCOL_VERSION } from "./worker/protocol";
 
 /**
  * The options that decide how long a request may take and which worker it is
@@ -273,8 +274,9 @@ describe("the SharedWorker it constructs", () => {
 
   it("names the worker so every tab reaches the same one", async () => {
     // The name is half the worker's identity, so it has to be spelled the same
-    // in every tab, and stay stable across releases - changing it would strand
-    // already-open tabs on a worker that nothing new connects to.
+    // in every tab, and stay stable across releases that speak the same
+    // protocol - changing it would strand already-open tabs on a worker that
+    // nothing new connects to.
     const { options } = await constructionFor();
     expect(options?.name).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER");
   });
@@ -282,5 +284,29 @@ describe("the SharedWorker it constructs", () => {
   it("appends a namespace to that name, giving the app a worker of its own", async () => {
     const { options } = await constructionFor({ namespace: "MY_APP" });
     expect(options?.name).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER:MY_APP");
+  });
+});
+
+describe("workerName", () => {
+  it("is the bare name for protocol version 1, so earlier builds share the worker", () => {
+    expect(workerName(undefined, 1)).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER");
+    expect(workerName("MY_APP", 1)).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER:MY_APP");
+  });
+
+  it("is this build's protocol version's name by default", () => {
+    expect(workerName(undefined)).toBe(workerName(undefined, PROTOCOL_VERSION));
+    expect(workerName("MY_APP")).toBe(workerName("MY_APP", PROTOCOL_VERSION));
+  });
+
+  it("differs for another protocol version, so incompatible builds never meet", () => {
+    expect(workerName(undefined, 2)).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER@v2");
+    expect(workerName(undefined, 2)).not.toBe(workerName(undefined, 1));
+    expect(workerName(undefined, 3)).not.toBe(workerName(undefined, 2));
+  });
+
+  it("keeps the version apart from a namespace", () => {
+    expect(workerName("MY_APP", 2)).toBe("TANSTACK_QUERY_SHARED_CACHE_WORKER@v2:MY_APP");
+    expect(workerName("MY_APP", 2)).not.toBe(workerName("MY_APP", 1));
+    expect(workerName("MY_APP", 2)).not.toBe(workerName(undefined, 2));
   });
 });

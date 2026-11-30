@@ -17,6 +17,11 @@ history, so they summarise the visible behaviour rather than every change.
   requests still in flight settle at once (writes rejecting, reads resolving empty), and every
   later request fails straight away with the same `protocol` error instead of making a round trip
   to a worker it can't talk to.
+- The worker's name now carries the wire protocol version when it is past 1 (for example
+  `TANSTACK_QUERY_SHARED_CACHE_WORKER@v2`, then `:` and the `namespace` if one is set), so tabs on
+  builds speaking incompatible protocols get separate workers instead of a tab on the newer build
+  joining a worker it can't talk to. Version 1, the current one, keeps the bare name, so this
+  release still shares a worker with earlier ones.
 
 - The package no longer declares `engines`, so installing it on any Node version, including with
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
