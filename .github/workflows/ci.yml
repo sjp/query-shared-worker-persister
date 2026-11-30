@@ -14,37 +14,5 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build:
-    runs-on: ubuntu-latest
-
-    strategy:
-      fail-fast: false
-      matrix:
-        node-version: [24, 26, latest]
-        # `latest` is an early warning about the next Node major, not a merge
-        # gate: its leg reports failures without failing the workflow.
-        include:
-          - node-version: latest
-            experimental: true
-
-    continue-on-error: ${{ matrix.experimental == true }}
-
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node-version }}
-          cache: npm
-      - run: npm ci
-      - name: Cache Playwright browsers
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
-          restore-keys: playwright-${{ runner.os }}-
-      - run: npm run playwright:install
-      - run: npm run check
-      - run: npm run build
-      - run: npm run check:package
-      - run: npm run check:types-consumer
-      - run: npm run test
+  checks:
+    uses: ./.github/workflows/checks.yml

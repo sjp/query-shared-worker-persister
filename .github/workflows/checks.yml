@@ -1,0 +1,90 @@
+name: Checks
+
+# The gates every commit has to pass, defined once and called by both CI and
+# the release workflow so the two cannot drift apart.
+#
+# Only the Node-side unit tests and the toolchain depend on the Node version,
+# so only they run across the version matrix. Formatting, linting, the build
+# and the packaging checks produce the same answer on any Node, and the browser
+# tests run inside the browser against the built bundle, so each of those runs
+# once, on the version the release is built with.
+
+permissions:
+  contents: read
+
+on:
+  workflow_call:
+
+jobs:
+  lint-build:
+    name: Lint, build and package checks
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - run: npm run check
+      - run: npm run build
+      - run: npm run check:package
+      - run: npm run check:types-consumer
+      # The browser tests run against this exact build, and a release publishes
+      # it, so what ships is what was tested.
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
+
+  unit:
+    name: Unit tests (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: [24, 26, latest]
+        # `latest` is an early warning about the next Node major, not a merge
+        # gate: its leg reports failures without failing the workflow.
+        include:
+          - node-version: latest
+            experimental: true
+
+    continue-on-error: ${{ matrix.experimental == true }}
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+      - run: npm ci
+      - run: npm run test:node
+
+  browser:
+    name: Browser tests
+    needs: lint-build
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Cache Playwright browsers
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+          restore-keys: playwright-${{ runner.os }}-
+      - run: npm run playwright:install
+      - uses: actions/download-artifact@v8
+        with:
+          name: dist
+          path: dist/
+      - run: npm run test:browser
