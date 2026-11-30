@@ -76,21 +76,5 @@
     // The fake `SharedWorker`s the tests install have to be constructible with
     // `new`, so a constructor-only (or empty) class is the right shape for them.
     "typescript/no-extraneous-class": ["deny", { "allowConstructorOnly": true, "allowEmpty": true }]
-  },
-  "overrides": [
-    {
-      // Not covered by a tsconfig, so every value in it types as `error` and the
-      // type-aware rules have nothing real to say.
-      "files": ["**/*.mjs"],
-      "rules": {
-        "typescript/no-unsafe-argument": "off",
-        "typescript/no-unsafe-assignment": "off",
-        "typescript/no-unsafe-call": "off",
-        "typescript/no-unsafe-member-access": "off",
-        "typescript/no-unsafe-return": "off",
-        "typescript/no-unsafe-type-assertion": "off",
-        "typescript/strict-boolean-expressions": "off"
-      }
-    }
-  ]
+  }
 }

@@ -5,6 +5,8 @@
     "module": "ESNext",
     "lib": ["ES2022", "ESNext.Disposable", "DOM", "DOM.Iterable", "WebWorker"],
     "skipLibCheck": true,
+    /* Library code runs in the browser; Node's types belong to tsconfig.node.json only */
+    "types": [],
     /* Bundler mode */
     "moduleResolution": "bundler",
     "allowImportingTsExtensions": true,

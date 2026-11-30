@@ -1,4 +1,5 @@
 #!/usr/bin/env node
+// @ts-check
 // `dist/cache.worker.js` is the one file a consumer's bundler copies out of this
 // package on its own, following the `new URL("./cache.worker.js",
 // import.meta.url)` reference in the client half. Whatever it is emitted
@@ -21,7 +22,7 @@ let source;
 try {
   source = readFileSync(worker, "utf8");
 } catch (error) {
-  if (error.code === "ENOENT") {
+  if (error instanceof Error && "code" in error && error.code === "ENOENT") {
     console.error(`${workerPath} does not exist. Run \`npm run build\` first.`);
     process.exit(1);
   }
@@ -37,11 +38,14 @@ try {
  * The alternative — matching against the raw text — reports this file's own
  * prose: the worker's comments discuss the imports it deliberately does not
  * make.
+ *
+ * @type {(text: string) => string}
  */
 function blankNonCode(text) {
-  const out = [...text];
+  const out = text.split("");
   const end = text.length;
 
+  /** @type {(from: number, to: number) => void} */
   const blank = (from, to) => {
     for (let i = from; i < to; i += 1) {
       if (out[i] !== "\n") {
@@ -70,10 +74,15 @@ function blankNonCode(text) {
     "void",
     "yield",
   ]);
+  /** @type {(token: string) => boolean} */
   const endsExpression = (token) =>
     /^[\w$]+$/.test(token) ? !OPERAND_EXPECTED.has(token) : /^[)\]"'`]$/.test(token);
 
-  /** Blank a quoted string starting at its opening `quote`; returns the index past it. */
+  /**
+   * Blank a quoted string starting at its opening `quote`; returns the index past it.
+   *
+   * @type {(start: number, quote: string) => number}
+   */
   const scanString = (start, quote) => {
     let i = start + 1;
     while (i < end) {
@@ -92,7 +101,11 @@ function blankNonCode(text) {
     return i;
   };
 
-  /** Blank a regular expression starting at its opening `/`; returns the index past it. */
+  /**
+   * Blank a regular expression starting at its opening `/`; returns the index past it.
+   *
+   * @type {(start: number) => number}
+   */
   const scanRegExp = (start) => {
     let i = start + 1;
     let inClass = false;
@@ -123,6 +136,8 @@ function blankNonCode(text) {
    * Blank a template literal starting at its opening backtick. Each `${...}` is
    * code, so it is handed back to `scanCode`, which returns the index past the
    * `}` that closes it.
+   *
+   * @type {(start: number) => number}
    */
   const scanTemplate = (start) => {
     let i = start + 1;
@@ -149,6 +164,8 @@ function blankNonCode(text) {
   /**
    * Scan code from `start`. With `untilCloseBrace`, stop just past the `}` that
    * closes the `${` this was called for, rather than at the end of the file.
+   *
+   * @type {(start: number, untilCloseBrace: boolean) => number}
    */
   function scanCode(start, untilCloseBrace) {
     let i = start;
@@ -156,7 +173,7 @@ function blankNonCode(text) {
     let previous = "";
 
     while (i < end) {
-      const char = text[i];
+      const char = text.charAt(i);
       const next = text[i + 1];
 
       if (char === "/" && next === "/") {
@@ -190,7 +207,7 @@ function blankNonCode(text) {
       }
       if (/[\w$]/.test(char)) {
         let word = i;
-        while (word < end && /[\w$]/.test(text[word])) {
+        while (word < end && /[\w$]/.test(text.charAt(word))) {
           word += 1;
         }
         previous = text.slice(i, word);
@@ -236,12 +253,13 @@ for (let i = 0; i < source.length; i += 1) {
     lineStarts.push(i + 1);
   }
 }
+/** @type {(index: number) => number} */
 const lineOf = (index) => {
   let low = 0;
   let high = lineStarts.length - 1;
   while (low < high) {
     const mid = Math.ceil((low + high) / 2);
-    if (lineStarts[mid] <= index) {
+    if ((lineStarts[mid] ?? Infinity) <= index) {
       low = mid;
     } else {
       high = mid - 1;
@@ -268,7 +286,7 @@ if (findings.length > 0) {
   );
   for (const { description, line } of findings) {
     console.error(`  line ${line + 1}: ${description}`);
-    console.error(`    ${lines[line].trim()}`);
+    console.error(`    ${(lines[line] ?? "").trim()}`);
   }
   process.exit(1);
 }
