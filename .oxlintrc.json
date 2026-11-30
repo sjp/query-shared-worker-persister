@@ -1,6 +1,8 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["scripts/check-types-consumer/**"],
+  // The consumer fixture is built against its own installed dependencies, which
+  // only exist in the copy the bundler check makes outside the repository.
+  "ignorePatterns": ["scripts/check-types-consumer/**", "scripts/consumer-fixture/**"],
   // Type-aware linting and the experimental type check run as part of `lint`
   // rather than as CLI flags, so an editor's oxlint integration sees the same
   // rules the command line does. Both need `oxlint-tsgolint` installed.

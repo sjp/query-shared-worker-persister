@@ -61,6 +61,7 @@
     "playwright:install": "playwright install --with-deps chromium firefox webkit",
     "test": "vitest run",
     "test:browser": "vitest run --project browser",
+    "test:bundlers": "node scripts/check-consumer-bundlers.mjs",
     "test:node": "vitest run --project node",
     "test:watch": "vitest"
   },
