@@ -441,4 +441,70 @@ describe("the protocol version", () => {
     expect(reported[0]?.code).toBe("protocol");
     expect(reported[0]?.message).toContain(`version ${PROTOCOL_VERSION + 1}`);
   });
+
+  it("is reported once however many reads meet a worker in another version", async () => {
+    const { reported, onError } = recorder();
+    const storage = createSharedWorkerStorage({
+      port: createPortSpeaking(PROTOCOL_VERSION + 1),
+      onError,
+    });
+    for (let read = 0; read < 5; read++) {
+      await expect(storage.getItem(`k${read}`)).resolves.toBeNull();
+      await expect(storage.entries()).resolves.toEqual([]);
+    }
+    storage.dispose();
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.code).toBe("protocol");
+  });
+
+  it("stops posting once a worker has answered in another version, failing writes with the same error", async () => {
+    const port = createPortSpeaking(PROTOCOL_VERSION + 1);
+    const posted = vi.spyOn(port, "postMessage");
+    const { onError } = recorder();
+    const storage = createSharedWorkerStorage({ port, onError });
+    const first = await rejectionFrom(() => storage.setItem("k", "v"));
+    expect(posted).toHaveBeenCalledTimes(1);
+    const later = await rejectionFrom(() => storage.setItem("k", "v"));
+    await expect(storage.removeItem("k")).rejects.toBe(first);
+    await expect(storage.getItem("k")).resolves.toBeNull();
+    await expect(storage.entries()).resolves.toEqual([]);
+    expect(later).toBe(first);
+    expect(posted).toHaveBeenCalledTimes(1);
+    storage.dispose();
+  });
+
+  it("settles what is in flight when a worker answers in another version, without waiting for the timeout", async () => {
+    // Holds every request and answers only the first, in a foreign version, so
+    // the rest are still in flight when the mismatch is found.
+    const held: StorageRequest[] = [];
+    const port: PortAdapter = {
+      onmessage: null,
+      postMessage(request: StorageRequest) {
+        held.push(request);
+      },
+    };
+    const { reported, onError } = recorder();
+    const storage = createSharedWorkerStorage({ port, onError, timeoutMs: Infinity });
+    const first = storage.getItem("a");
+    const read = storage.entries();
+    const write = rejectionFrom(() => storage.setItem("b", "v"));
+    expect(held).toHaveLength(3);
+    const [answered] = held;
+    port.onmessage?.(
+      messageEvent({
+        kind: "response",
+        id: answered?.id,
+        version: PROTOCOL_VERSION + 1,
+        ok: true,
+        result: null,
+      }),
+    );
+    await expect(first).resolves.toBeNull();
+    await expect(read).resolves.toEqual([]);
+    expect((await write).code).toBe("protocol");
+    expect(reported).toHaveLength(1);
+    // The port is let go of, as for any other terminal failure.
+    expect(port.onmessage).toBeNull();
+    storage.dispose();
+  });
 });

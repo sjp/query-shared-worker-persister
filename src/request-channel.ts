@@ -17,7 +17,7 @@ import type {
  * takes to drive it in a test. It knows nothing of why a channel might be shut
  * down or what a caller wants done about a failure — there is no disposal, no
  * fallback storage and no reporting in this file. Those are the storage's, and
- * they reach the channel only as the two handlers below and as the error passed
+ * they reach the channel only as the handlers below and as the error passed
  * to {@link RequestChannel.rejectAll}.
  */
 
@@ -60,8 +60,9 @@ interface Pending {
 }
 
 /**
- * The two things that happen on a port which a channel cannot interpret on its
- * own, because neither names a request and neither is the channel's to act on.
+ * The things that happen on a port which a channel cannot settle as a single
+ * request, because they name no request or outlast the one they arrived with,
+ * and are not the channel's to act on.
  */
 export interface RequestChannelHandlers {
   /**
@@ -86,6 +87,16 @@ export interface RequestChannelHandlers {
    * what is in flight and closes the channel.
    */
   onDisconnect: () => void;
+  /**
+   * A response arrived stamped with a wire protocol version this build doesn't
+   * speak. The request it answered has already been rejected with `error`; the
+   * handler is told because the condition outlives that one request. The peer
+   * runs whichever script it was started with until every client connected to
+   * it has gone, so every later answer would be in the same foreign version,
+   * and a caller treating it as terminal rejects what is still in flight with
+   * this same error and closes the channel.
+   */
+  onIncompatiblePeer: (error: SharedWorkerStorageError) => void;
 }
 
 export interface RequestChannel {
@@ -151,12 +162,12 @@ export function createRequestChannel(
     }
     const version = message.version ?? UNVERSIONED_PROTOCOL_VERSION;
     if (version !== PROTOCOL_VERSION) {
-      entry.reject(
-        new SharedWorkerStorageError(
-          "protocol",
-          `SharedWorker speaks protocol version ${version}, this build speaks ${PROTOCOL_VERSION}`,
-        ),
+      const error = new SharedWorkerStorageError(
+        "protocol",
+        `SharedWorker speaks protocol version ${version}, this build speaks ${PROTOCOL_VERSION}`,
       );
+      entry.reject(error);
+      handlers.onIncompatiblePeer(error);
       return;
     }
     if (message.ok) {

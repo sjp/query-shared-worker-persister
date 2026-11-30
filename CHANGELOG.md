@@ -12,6 +12,12 @@ history, so they summarise the visible behaviour rather than every change.
 
 ### Changed
 
+- A worker answering in a wire protocol version this build doesn't speak is now terminal for the
+  storage, like a worker that went away. The mismatch is reported once rather than on every read,
+  requests still in flight settle at once (writes rejecting, reads resolving empty), and every
+  later request fails straight away with the same `protocol` error instead of making a round trip
+  to a worker it can't talk to.
+
 - The package no longer declares `engines`, so installing it on any Node version, including with
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
   tooling used to develop this repository, and now lives in `devEngines`, which npm checks only

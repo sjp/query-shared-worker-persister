@@ -340,7 +340,8 @@ function createConnectedStorage(
   // An already-aborted signal starts the storage in the state `dispose()` would
   // leave it in, which is also what keeps a transport from being opened below.
   let disposed = abortedUpFront;
-  // Set once the transport is beyond recovery; every later request rejects with it.
+  // Set once the transport is beyond recovery, or the worker behind it speaks a
+  // protocol version this build doesn't; every later request rejects with it.
   let fatalError: SharedWorkerStorageError | undefined;
   // Set the first time a read is answered by disposal, so the rest stay quiet.
   let disposedReadReported = false;
@@ -422,9 +423,9 @@ function createConnectedStorage(
     if (disposed || !channel) {
       return Promise.reject(disposedError());
     }
-    // Likewise once the worker has failed: there is no port left to answer, so
-    // hand back the transport error that explains why rather than a timeout that
-    // doesn't.
+    // Likewise once the worker has failed or turned out to speak another
+    // protocol version: there is no port left to answer, so hand back the error
+    // that explains why rather than a timeout that doesn't.
     if (fatalError) {
       return Promise.reject(fatalError);
     }
@@ -455,13 +456,15 @@ function createConnectedStorage(
   ): Promise<StorageResult> {
     return request(build).catch((error: unknown) => {
       const disposedRead = error instanceof SharedWorkerStorageError && error.code === "disposed";
-      // A fatal transport failure is already reported where it happens, once.
+      // A fatal failure — the transport gone, or a peer speaking another
+      // protocol version — is already reported where it happens, once.
       // Disposal is reported once too: the first read says the one thing worth
       // hearing — something is still reading a storage the caller released —
       // and a persister reading on every query mount would otherwise repeat it
       // for as long as the reference is held. Everything else — a timeout, a
-      // worker-side error, a reply that broke the protocol — is reported on
-      // every read, so a cache that silently stays cold still says why.
+      // worker-side error, a reply that otherwise broke the protocol — is
+      // reported on every read, so a cache that silently stays cold still says
+      // why.
       const alreadyReported = error === fatalError || (disposedRead && disposedReadReported);
       if (disposedRead) {
         disposedReadReported = true;
@@ -510,7 +513,7 @@ function createConnectedStorage(
 
 /**
  * Open a request channel over `port` and give it this package's reading of the
- * two events on it that name no request and so cannot be settled as one.
+ * events on it that cannot be settled as a single request.
  *
  * An undeserializable message is the lesser fault: the port is still good, so it
  * is reported and nothing else — the one request whose answer was lost settles
@@ -518,6 +521,13 @@ function createConnectedStorage(
  * port that closes is the greater one, and as terminal as a worker that never
  * started: there is no worker left to reconnect to, and a caller who wants
  * another builds a new storage.
+ *
+ * A peer answering in another wire protocol version is terminal too. The worker
+ * keeps running the script it was started with until every tab connected to it
+ * has closed, so no later answer on this port can be in a version this build
+ * reads. Treating it as fatal means it is reported once, and every later
+ * request fails at once with the same error instead of making a round trip
+ * whose only possible outcome is that rejection.
  */
 function openChannel(
   port: PortAdapter,
@@ -539,6 +549,7 @@ function openChannel(
     onDisconnect: () => {
       onFatal(new SharedWorkerStorageError("transport", "SharedWorker connection was closed"));
     },
+    onIncompatiblePeer: onFatal,
   });
 }
 

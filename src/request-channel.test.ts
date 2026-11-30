@@ -9,6 +9,7 @@ import {
   createResultPort,
   messageErrorEvent,
   messageEvent,
+  rejectionFrom,
 } from "./test-utils";
 import { PROTOCOL_VERSION } from "./worker/protocol";
 import type { StorageRequest } from "./worker/protocol";
@@ -27,11 +28,13 @@ import { CacheStore } from "./worker/store";
 function channelOver(port: PortAdapter, timeoutMs = 10_000) {
   const onUndeliverableMessage = vi.fn<() => void>();
   const onDisconnect = vi.fn<() => void>();
+  const onIncompatiblePeer = vi.fn<(error: SharedWorkerStorageError) => void>();
   const channel = createRequestChannel(port, timeoutMs, {
     onUndeliverableMessage,
     onDisconnect,
+    onIncompatiblePeer,
   });
-  return { channel, onUndeliverableMessage, onDisconnect };
+  return { channel, onUndeliverableMessage, onDisconnect, onIncompatiblePeer };
 }
 
 /** The `getItem` request the tests below use when only the round trip matters. */
@@ -132,6 +135,29 @@ describe("createRequestChannel", () => {
       `SharedWorker speaks protocol version ${PROTOCOL_VERSION + 1}, ` +
         `this build speaks ${PROTOCOL_VERSION}`,
     );
+    channel.close();
+  });
+
+  it("tells its caller about a peer in another protocol version, with the error the request got", async () => {
+    const port = createAnsweringPort((request: StorageRequest) => ({
+      kind: "response",
+      id: request.id,
+      ok: true,
+      result: "v",
+      version: PROTOCOL_VERSION + 1,
+    }));
+    const { channel, onIncompatiblePeer } = channelOver(port);
+    const failure = await rejectionFrom(() => channel.request(getItem("k")));
+    expect(failure.code).toBe("protocol");
+    expect(onIncompatiblePeer).toHaveBeenCalledTimes(1);
+    expect(onIncompatiblePeer).toHaveBeenCalledWith(failure);
+    channel.close();
+  });
+
+  it("does not call a peer incompatible for an answer in its own version", async () => {
+    const { channel, onIncompatiblePeer } = channelOver(createFakePort());
+    await channel.request(getItem("k"));
+    expect(onIncompatiblePeer).not.toHaveBeenCalled();
     channel.close();
   });
 
