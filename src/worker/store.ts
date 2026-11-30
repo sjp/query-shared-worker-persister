@@ -28,11 +28,18 @@ export class CacheStore {
    * mutate what a caller is still reading.
    *
    * The filter is in the worker to prevent a potentially large amount of
-   * messaging over the port.
+   * messaging over the port. It runs in the same loop that builds the
+   * snapshot, so the array allocated is only as large as the matching pairs,
+   * not the whole store.
    */
   entries(prefix?: string): StorageEntries {
-    const pairs = Array.from(this.map.entries());
-    return prefix === undefined ? pairs : pairs.filter(([key]) => key.startsWith(prefix));
+    const pairs: StorageEntries = [];
+    for (const pair of this.map) {
+      if (prefix === undefined || pair[0].startsWith(prefix)) {
+        pairs.push(pair);
+      }
+    }
+    return pairs;
   }
 
   /**

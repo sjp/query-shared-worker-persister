@@ -91,6 +91,29 @@ describe("CacheStore", () => {
       expect(store.entries("APP-")).toEqual([]);
     });
 
+    it("hands back a snapshot under a prefix that later writes do not mutate", () => {
+      const store = new CacheStore();
+      store.setItem("APP-a", "1");
+      const snapshot = store.entries("APP-");
+      store.setItem("APP-a", "2");
+      store.setItem("APP-b", "3");
+      expect(snapshot).toEqual([["APP-a", "1"]]);
+    });
+
+    it("picks the few matching pairs out of a large store", () => {
+      const store = new CacheStore();
+      for (let index = 0; index < 10_000; index++) {
+        store.setItem(`OTHER-${index}`, String(index));
+      }
+      store.setItem("APP-a", "1");
+      store.setItem("APP-b", "2");
+      expect(store.entries("APP-")).toEqual([
+        ["APP-a", "1"],
+        ["APP-b", "2"],
+      ]);
+      expect(store.entries()).toHaveLength(10_002);
+    });
+
     it("returns everything for an empty prefix, as every key starts with one", () => {
       const store = new CacheStore();
       store.setItem("a", "1");
