@@ -1,3 +1,7 @@
+// The root entry point re-exports everything, so it needs both TanStack peers:
+// importing it resolves `@tanstack/query-async-storage-persister` even when only
+// the per-query persister or the storage is used. The `/storage`,
+// `/persister` and `/query-persister` entry points each need only what they use.
 export {
   type CreateSharedWorkerPersisterOptions,
   createSharedWorkerPersister,

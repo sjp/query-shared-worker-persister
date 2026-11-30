@@ -9,5 +9,5 @@
     "noEmit": true,
     "types": []
   },
-  "include": ["consumer.ts"]
+  "include": ["consumer.ts", "subpaths.ts"]
 }

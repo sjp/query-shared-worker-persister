@@ -41,6 +41,21 @@
       "import": "./dist/index.js",
       "default": "./dist/index.js"
     },
+    "./storage": {
+      "types": "./dist/storage.d.ts",
+      "import": "./dist/storage.js",
+      "default": "./dist/storage.js"
+    },
+    "./persister": {
+      "types": "./dist/persister.d.ts",
+      "import": "./dist/persister.js",
+      "default": "./dist/persister.js"
+    },
+    "./query-persister": {
+      "types": "./dist/query-persister.d.ts",
+      "import": "./dist/query-persister.js",
+      "default": "./dist/query-persister.js"
+    },
     "./cache.worker.js": "./dist/cache.worker.js",
     "./package.json": "./package.json"
   },
@@ -85,6 +100,11 @@
   "peerDependencies": {
     "@tanstack/query-async-storage-persister": "^5.90.23",
     "@tanstack/query-persist-client-core": "^5.92.0"
+  },
+  "peerDependenciesMeta": {
+    "@tanstack/query-async-storage-persister": {
+      "optional": true
+    }
   },
   "devEngines": {
     "runtime": {
