@@ -61,7 +61,7 @@ This walkthrough goes from a React application already using TanStack Query to t
 npm install @sjpnz/query-shared-worker-persister @tanstack/react-query-persist-client @tanstack/query-async-storage-persister
 ```
 
-TanStack Query 5.80.5 or newer is required. That is the first release whose persistence packages carry the per-query persister API this package's `entries()` is written for, including `restoreQueries`.
+`@tanstack/query-persist-client-core` 5.92.0 or newer and `@tanstack/query-async-storage-persister` 5.90.23 or newer are required (`@tanstack/react-query-persist-client` 5.90.23 is the first to bring in that `query-persist-client-core`). 5.92.0 is the first release whose per-query persister has everything this package's documentation relies on, `restoreQueries` and `removeQueries` included.
 
 `@tanstack/query-async-storage-persister` and `@tanstack/query-persist-client-core` are peer dependencies: this package's public types are expressed in terms of them, so your project supplies the single copy that has to match your TanStack Query version. `@tanstack/react-query-persist-client` already brings in `@tanstack/query-persist-client-core`, and npm installs missing peers automatically, so the command above is usually all that is needed. On pnpm or Yarn Classic, which leave peers to you, add `@tanstack/query-persist-client-core` to it.
 

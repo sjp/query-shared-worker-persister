@@ -22,6 +22,11 @@ history, so they summarise the visible behaviour rather than every change.
   builds speaking incompatible protocols get separate workers instead of a tab on the newer build
   joining a worker it can't talk to. Version 1, the current one, keeps the bare name, so this
   release still shares a worker with earlier ones.
+- The `@tanstack/query-persist-client-core` peer range is now `^5.92.0`, up from `^5.80.5`, and
+  `@tanstack/query-async-storage-persister` is now `^5.90.23`, the first release built on it.
+  `removeQueries`, which the documentation lists among what the per-query persister returns and
+  which reads the store through `entries()`, only arrived in 5.92.0, so on an older release it
+  was not a function.
 
 - The package no longer declares `engines`, so installing it on any Node version, including with
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
