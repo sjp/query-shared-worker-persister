@@ -64,6 +64,37 @@ jobs:
       - run: npm ci
       - run: npm run test:node
 
+  # Development installs the newest TanStack releases, so nothing else would
+  # notice the package coming to rely on an upstream API newer than the lowest
+  # peer versions it declares. This installs exactly those versions, read from
+  # the peer ranges in package.json, along with the query-core they were
+  # released against, and type-checks and tests against them.
+  peer-floor:
+    name: Lowest supported TanStack versions
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Install the lowest declared peer versions
+        run: |
+          floor() { node --print "require('./package.json').peerDependencies['$1'].replace(/^\^/, '')"; }
+          persist_core="$(floor @tanstack/query-persist-client-core)"
+          async_storage="$(floor @tanstack/query-async-storage-persister)"
+          query_core="$(npm view "@tanstack/query-persist-client-core@$persist_core" "dependencies.@tanstack/query-core")"
+          npm install --no-save \
+            "@tanstack/query-persist-client-core@$persist_core" \
+            "@tanstack/query-async-storage-persister@$async_storage" \
+            "@tanstack/query-core@$query_core"
+          npm ls @tanstack/query-persist-client-core @tanstack/query-async-storage-persister @tanstack/query-core || true
+      - run: npm run build
+      - run: npm run check:types-consumer
+      - run: npm run test:node
+
   browser:
     name: Browser tests
     needs: lint-build
