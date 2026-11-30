@@ -189,6 +189,78 @@ describe("createRequestChannel", () => {
     channel.close();
   });
 
+  it("narrows an entries result to the prefix asked for, so a worker that ignores it still filters", async () => {
+    const { channel } = channelOver(
+      createResultPort([
+        ["APP-a", "1"],
+        ["OTHER-b", "2"],
+        ["APP-c", "3"],
+      ]),
+    );
+    await expect(
+      channel.request((id) => ({ kind: "request", id, op: "entries", prefix: "APP-" })),
+    ).resolves.toEqual([
+      ["APP-a", "1"],
+      ["APP-c", "3"],
+    ]);
+    channel.close();
+  });
+
+  it("passes every pair through when an entries request names no prefix", async () => {
+    const pairs: Array<[string, string]> = [
+      ["APP-a", "1"],
+      ["OTHER-b", "2"],
+    ];
+    const { channel } = channelOver(createResultPort(pairs));
+    await expect(
+      channel.request((id) => ({ kind: "request", id, op: "entries" })),
+    ).resolves.toEqual(pairs);
+    channel.close();
+  });
+
+  it("narrows a large entries result to the few pairs under the prefix", async () => {
+    const pairs: Array<[string, string]> = Array.from({ length: 10_000 }, (_, index) => [
+      `OTHER-${index}`,
+      String(index),
+    ]);
+    pairs.splice(5000, 0, ["APP-a", "1"]);
+    const { channel } = channelOver(createResultPort(pairs));
+    await expect(
+      channel.request((id) => ({ kind: "request", id, op: "entries", prefix: "APP-" })),
+    ).resolves.toEqual([["APP-a", "1"]]);
+    channel.close();
+  });
+
+  it.each([
+    [
+      "a pair outside the prefix",
+      [
+        ["APP-a", "1"],
+        ["OTHER-b", 2],
+      ],
+    ],
+    ["a pair under the prefix", [["APP-a", 1]]],
+    ["a pair that is not a pair", [["APP-a", "1", "extra"]]],
+  ])(
+    "leaves an entries request pending for a result with a malformed %s",
+    async (_label, result) => {
+      const port = createDeadPort();
+      const { channel } = channelOver(port, 20);
+      const inflight = channel.request((id) => ({
+        kind: "request",
+        id,
+        op: "entries",
+        prefix: "APP-",
+      }));
+      port.onmessage?.(
+        messageEvent({ kind: "response", id: 1, version: PROTOCOL_VERSION, ok: true, result }),
+      );
+      // Only the deadline settles it, proving the message never matched.
+      await expect(inflight).rejects.toThrow(/timed out/);
+      channel.close();
+    },
+  );
+
   it("rejects a request the worker answered with an error, carrying its message", async () => {
     const port = createAnsweringPort((request: StorageRequest) => ({
       kind: "response",
@@ -209,6 +281,14 @@ describe("createRequestChannel", () => {
     ],
     ["a response with no ok flag", { kind: "response", id: 1, result: "v" }],
     ["an ok response with no result", { kind: "response", id: 1, ok: true }],
+    [
+      "an ok response whose result is no shape the protocol allows",
+      { kind: "response", id: 1, ok: true, result: 42 },
+    ],
+    [
+      "an ok response whose result is a list of malformed pairs",
+      { kind: "response", id: 1, ok: true, result: [["k", 1]] },
+    ],
     ["an error response with no message", { kind: "response", id: 1, ok: false }],
     [
       "a response whose version is not a number",

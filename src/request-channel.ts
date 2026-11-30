@@ -53,6 +53,12 @@ export interface PortAdapter {
 interface Pending {
   /** The operation asked for; fixes which result shape the response may carry. */
   op: StorageRequest["op"];
+  /**
+   * The `prefix` an `entries` request asked for, which its result is narrowed
+   * by; `undefined` for every other operation and for an `entries` request
+   * that asked for the whole store.
+   */
+  prefix: string | undefined;
   resolve: (value: StorageResult) => void;
   reject: (reason: Error) => void;
   /** Absent when `timeoutMs` is `Infinity`, where the request has no deadline. */
@@ -156,6 +162,13 @@ export function createRequestChannel(
     if (!entry) {
       return;
     }
+    // Read before the request is settled because a result that is no shape
+    // the protocol allows at all leaves the request pending, the same as a
+    // message that is not a response.
+    const result = message.ok ? readResult(entry, message.result) : undefined;
+    if (result === INVALID) {
+      return;
+    }
     pending.delete(message.id);
     if (entry.timer !== undefined) {
       clearTimeout(entry.timer);
@@ -171,15 +184,15 @@ export function createRequestChannel(
       return;
     }
     if (message.ok) {
-      if (matchesOperation(entry.op, message.result)) {
-        entry.resolve(message.result);
-      } else {
+      if (result === MISMATCH || result === undefined) {
         entry.reject(
           new SharedWorkerStorageError(
             "protocol",
             `SharedWorker returned an unexpected ${entry.op} result`,
           ),
         );
+      } else {
+        entry.resolve(result);
       }
     } else {
       entry.reject(new SharedWorkerStorageError("protocol", message.error));
@@ -210,7 +223,13 @@ export function createRequestChannel(
                 ),
               );
             }, timeoutMs);
-      pending.set(id, { op: message.op, resolve, reject, timer });
+      pending.set(id, {
+        op: message.op,
+        prefix: message.op === "entries" ? message.prefix : undefined,
+        resolve,
+        reject,
+        timer,
+      });
       // A port can refuse the message itself, e.g. when
       // a value cannot be structured-cloned. The throw would otherwise escape
       // the executor and reject this promise while leaving the timer scheduled
@@ -268,11 +287,14 @@ function isRecord(data: unknown): data is Record<string, unknown> {
 }
 
 /**
- * Whether `data` is a well-formed {@link StorageResponse}. Checked field by
- * field rather than trusting the declared `MessageEvent` type, which says
+ * Whether `data` has the envelope of a {@link StorageResponse}. Checked field
+ * by field rather than trusting the declared `MessageEvent` type, which says
  * nothing about what actually arrives on the port. An `ok: true` message whose
  * `result` is missing fails this test, so a request is never resolved with a
  * value the protocol doesn't allow.
+ *
+ * The shape of `result` is left to {@link readResult}, which knows which shape
+ * the request it answers expects, so each result is walked only once.
  */
 function isStorageResponse(data: unknown): data is StorageResponse {
   if (!isRecord(data)) {
@@ -286,33 +308,60 @@ function isStorageResponse(data: unknown): data is StorageResponse {
     return false;
   }
   if (message.ok === true) {
-    return isStorageResult(message.result);
+    return message.result !== undefined;
   }
   return message.ok === false && typeof message.error === "string";
 }
 
-/** Whether `value` is one of the result shapes the protocol allows at all. */
-function isStorageResult(value: unknown): value is StorageResult {
-  return typeof value === "string" || value === null || isStorageEntries(value);
+/** {@link readResult}'s answer for a result that is no shape the protocol allows. */
+const INVALID = Symbol("invalid");
+
+/**
+ * {@link readResult}'s answer for a result the protocol allows, but not as the
+ * answer to the operation the request named.
+ */
+const MISMATCH = Symbol("mismatch");
+
+/**
+ * Check `result` against the request `entry` it answers and return the value
+ * to resolve that request with.
+ *
+ * An `entries` result is validated and narrowed to the request's prefix in the
+ * same pass. The narrowing is there because the worker may be an older build
+ * than this tab — it runs whichever script the first tab to connect loaded —
+ * and one that predates `prefix` answers with the whole store. Every pair is
+ * still checked, including those outside the prefix, so a malformed result is
+ * refused whatever it was asked for.
+ */
+function readResult(
+  entry: Pending,
+  result: unknown,
+): StorageResult | typeof INVALID | typeof MISMATCH {
+  if (typeof result === "string" || result === null) {
+    return entry.op === "entries" ? MISMATCH : result;
+  }
+  if (!Array.isArray(result)) {
+    return INVALID;
+  }
+  const { prefix } = entry;
+  const pairs: StorageEntries = [];
+  for (const pair of result as unknown[]) {
+    if (!isStoragePair(pair)) {
+      return INVALID;
+    }
+    if (prefix === undefined || pair[0].startsWith(prefix)) {
+      pairs.push(pair);
+    }
+  }
+  return entry.op === "entries" ? pairs : MISMATCH;
 }
 
-/** Whether `value` is an array of `[key, value]` string pairs. */
-function isStorageEntries(value: unknown): value is StorageEntries {
+/** Whether `value` is one `[key, value]` pair of strings. */
+function isStoragePair(value: unknown): value is StorageEntries[number] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (entry) =>
-        Array.isArray(entry) &&
-        entry.length === 2 &&
-        typeof entry[0] === "string" &&
-        typeof entry[1] === "string",
-    )
+    value.length === 2 &&
+    typeof value[0] === "string" &&
+    typeof value[1] === "string"
   );
-}
-
-/** Whether `result` is the shape `op` is defined to answer with. */
-function matchesOperation(op: StorageRequest["op"], result: StorageResult): boolean {
-  return op === "entries"
-    ? isStorageEntries(result)
-    : typeof result === "string" || result === null;
 }

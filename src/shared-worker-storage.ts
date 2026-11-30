@@ -689,15 +689,11 @@ function createStorageMethods(
         (id) => ({ kind: "request", id, op: "entries", prefix: entriesPrefix }),
         [],
       );
-      const pairs = Array.isArray(result) ? result : [];
-      // Filtered again here because the worker may be an older build than this
-      // tab — it runs whichever script the first tab to connect loaded — and one
-      // that predates `prefix` answers with the whole store. Repeating the test
-      // costs a pass over a list this tab was going to walk anyway, and makes
-      // the result the same either way.
-      return entriesPrefix === undefined
-        ? pairs
-        : pairs.filter(([key]) => key.startsWith(entriesPrefix));
+      // The channel has already narrowed the pairs to `entriesPrefix` while
+      // validating them, so a worker that predates `prefix` and answers with
+      // the whole store yields the same result as one that filtered. As in
+      // `getItem`, the shape is re-checked rather than asserted.
+      return Array.isArray(result) ? result : [];
     },
     setItem: async (key, value) => {
       await request((id) => ({ kind: "request", id, op: "setItem", key, value }));
