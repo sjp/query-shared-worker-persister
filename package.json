@@ -87,7 +87,7 @@
     "@tanstack/query-persist-client-core": "^5.103.0",
     "@types/node": "^26.6.11",
     "@vitest/browser-playwright": "^5.0.1",
-    "oxfmt": "^0.80.0",
+    "oxfmt": "^0.81.0",
     "oxlint": "^1.83.0",
     "oxlint-tsgolint": "^7.0.2001",
     "playwright": "^1.63.0",
