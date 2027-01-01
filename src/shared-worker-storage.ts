@@ -208,12 +208,15 @@ export interface CreateSharedWorkerStorageOptions {
    * Purely diagnostic — what is reported here doesn't change how any call
    * settles, and that holds even if this callback throws: the throw is caught
    * and written to the console alongside the error it interrupted, and the call
-   * that reported settles exactly as it would have. A failed write isn't
-   * reported, since its rejection already carries the error; a failed read is,
-   * because resolving empty hides it — except for reads that failed only
-   * because the storage was disposed, where the first is reported and the rest
-   * are not: the caller asked for the disposal, and a persister reading on
-   * every query mount would otherwise repeat the same line indefinitely.
+   * that reported settles exactly as it would have.
+   *
+   * A failed read is reported, because resolving empty hides it. A storage's
+   * failed write is not, since its rejection already carries the error; the
+   * per-query persister's own writes resolve instead of rejecting, so a failed
+   * one is reported. Calls that failed only because the storage was disposed are
+   * reported once between them: the caller asked for the disposal, and a
+   * persister reading on every query mount would otherwise repeat the same line
+   * indefinitely.
    */
   onError?: ((error: SharedWorkerStorageError) => void) | undefined;
 }
@@ -365,6 +368,36 @@ function isDocumentEnvironment(): boolean {
 export function createSharedWorkerStorage(
   options: CreateSharedWorkerStorageOptions = {},
 ): SharedWorkerStorage {
+  return createReportingStorage(options).storage;
+}
+
+/** A storage, and the way to report a write on it that the caller won't hear about. */
+export interface ReportingStorage {
+  storage: SharedWorkerStorage;
+  /**
+   * Report a failed `setItem` or `removeItem` on `storage`, given the error it
+   * rejected with. Pass that error itself rather than one wrapping it, since a
+   * terminal failure is recognised by identity.
+   *
+   * It follows the rules failed reads do: a terminal failure was reported where
+   * it happened and isn't again, disposal is reported once across reads and
+   * writes together, and anything else is reported every time. It only reports,
+   * and never throws, so whether the write then resolves or rejects is left to
+   * the caller.
+   */
+  reportWriteFailure: (error: unknown) => void;
+}
+
+/**
+ * {@link createSharedWorkerStorage}, for a persister factory that hands the
+ * storage to TanStack. The storage is the same one, whose writes reject and are
+ * not reported; a factory whose writes are made by code that drops or can't
+ * take a rejection reports them through `reportWriteFailure`. Internal to this
+ * package: no entry point exports it.
+ */
+export function createReportingStorage(
+  options: CreateSharedWorkerStorageOptions,
+): ReportingStorage {
   const { timeoutMs = 10_000 } = options;
   // Before the support check, so a bad option is a hard error everywhere rather
   // than one that only surfaces in environments that have a SharedWorker. A
@@ -432,15 +465,16 @@ function createConnectedStorage(
   options: CreateSharedWorkerStorageOptions,
   timeoutMs: number,
   abortedUpFront: boolean,
-): SharedWorkerStorage | undefined {
+): ReportingStorage | undefined {
   // An already-aborted signal starts the storage in the state `dispose()` would
   // leave it in, which is also what keeps a transport from being opened below.
   let disposed = abortedUpFront;
   // Set once the transport is beyond recovery, or the worker behind it speaks a
   // protocol version this build doesn't; every later request rejects with it.
   let fatalError: SharedWorkerStorageError | undefined;
-  // Set the first time a read is answered by disposal, so the rest stay quiet.
-  let disposedReadReported = false;
+  // Set the first time a failure caused by disposal is reported, so the rest
+  // stay quiet.
+  let disposalReported = false;
   // Assigned below once there is a port to talk over; stays `undefined` for a
   // storage that was disposed before it opened one. Declared ahead of the
   // handlers the channel is given, which reach back for it when the transport
@@ -529,6 +563,33 @@ function createConnectedStorage(
   }
 
   /**
+   * Report a request that failed, as `describe` words it, unless what stopped it
+   * has been reported already.
+   *
+   * A fatal failure — the transport gone, or a peer speaking another protocol
+   * version — is already reported where it happens, once. Disposal is reported
+   * once too: the first report says the one thing worth hearing — something is
+   * still using a storage the caller released — and a persister reading on every
+   * query mount would otherwise repeat it for as long as the reference is held.
+   * Everything else — a timeout, a worker-side error, a reply that otherwise
+   * broke the protocol — is reported every time, so a cache that silently stays
+   * cold still says why.
+   */
+  function reportFailure(
+    error: unknown,
+    describe: (error: unknown) => SharedWorkerStorageError,
+  ): void {
+    const causedByDisposal = error instanceof SharedWorkerStorageError && error.code === "disposed";
+    const alreadyReported = error === fatalError || (causedByDisposal && disposalReported);
+    if (causedByDisposal) {
+      disposalReported = true;
+    }
+    if (!alreadyReported) {
+      report(options, "warn", describe(error));
+    }
+  }
+
+  /**
    * Run a read, turning any failure into "the store holds nothing" rather than
    * a rejection.
    *
@@ -551,23 +612,7 @@ function createConnectedStorage(
     empty: StorageResult,
   ): Promise<StorageResult> {
     return request(build).catch((error: unknown) => {
-      const disposedRead = error instanceof SharedWorkerStorageError && error.code === "disposed";
-      // A fatal failure — the transport gone, or a peer speaking another
-      // protocol version — is already reported where it happens, once.
-      // Disposal is reported once too: the first read says the one thing worth
-      // hearing — something is still reading a storage the caller released —
-      // and a persister reading on every query mount would otherwise repeat it
-      // for as long as the reference is held. Everything else — a timeout, a
-      // worker-side error, a reply that otherwise broke the protocol — is
-      // reported on every read, so a cache that silently stays cold still says
-      // why.
-      const alreadyReported = error === fatalError || (disposedRead && disposedReadReported);
-      if (disposedRead) {
-        disposedReadReported = true;
-      }
-      if (!alreadyReported) {
-        report(options, "warn", emptyReadReport(error));
-      }
+      reportFailure(error, emptyReadReport);
       return empty;
     });
   }
@@ -604,7 +649,12 @@ function createConnectedStorage(
     };
   }
 
-  return storage;
+  return {
+    storage,
+    reportWriteFailure: (error) => {
+      reportFailure(error, failedWriteReport);
+    },
+  };
 }
 
 /**
@@ -715,11 +765,30 @@ function createStorageMethods(
  * caller filtering on `timeout` wants this read too.
  */
 function emptyReadReport(error: unknown): SharedWorkerStorageError {
-  const reason = error instanceof Error ? error.message : String(error);
+  return requestFailureReport(
+    error,
+    (reason) =>
+      `Could not read from the SharedWorker cache (${reason}); ` +
+      "continuing as though it were empty.",
+  );
+}
+
+/** The report for a failed `setItem` or `removeItem`, carrying its error as a read's does. */
+function failedWriteReport(error: unknown): SharedWorkerStorageError {
+  return requestFailureReport(
+    error,
+    (reason) => `Could not write to the SharedWorker cache (${reason}).`,
+  );
+}
+
+/** A report carrying `error`'s code, worded around its message, with it as the `cause`. */
+function requestFailureReport(
+  error: unknown,
+  message: (reason: string) => string,
+): SharedWorkerStorageError {
   return new SharedWorkerStorageError(
     error instanceof SharedWorkerStorageError ? error.code : "transport",
-    `Could not read from the SharedWorker cache (${reason}); ` +
-      "continuing as though it were empty.",
+    message(error instanceof Error ? error.message : String(error)),
     { cause: error },
   );
 }
@@ -872,15 +941,19 @@ function disposedError(): SharedWorkerStorageError {
 // nothing to do; it exists so callers can keep one code path, `using` included.
 function disposeNothing(): void {}
 
-function createNoopStorage(): SharedWorkerStorage {
+function createNoopStorage(): ReportingStorage {
   return {
-    mode: "noop",
-    getItem: () => Promise.resolve(null),
-    entries: () => Promise.resolve([]),
-    setItem: () => Promise.resolve(),
-    removeItem: () => Promise.resolve(),
-    dispose: disposeNothing,
-    [Symbol.dispose]: disposeNothing,
+    storage: {
+      mode: "noop",
+      getItem: () => Promise.resolve(null),
+      entries: () => Promise.resolve([]),
+      setItem: () => Promise.resolve(),
+      removeItem: () => Promise.resolve(),
+      dispose: disposeNothing,
+      [Symbol.dispose]: disposeNothing,
+    },
+    // A dropped write resolves, so there is never a failure to report.
+    reportWriteFailure: () => {},
   };
 }
 

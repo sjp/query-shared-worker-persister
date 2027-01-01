@@ -72,6 +72,12 @@ version on npm instead.
 
 ### Fixed
 
+- With `experimental_createSharedWorkerQueryPersister`, a write the worker can't answer no longer
+  fails a query or raises an unhandled rejection. A query whose stored entry is expired, busted or
+  unreadable now runs its `queryFn` even when that entry can't be removed, and a save that fails
+  after a fetch is reported through `onError` instead. As a result `persistQuery`, `persisterGc`,
+  `removeQueries` and the persister's other functions resolve when a write fails, so `onError` is
+  how to learn of it; `setItem` and `removeItem` on the persister's `storage` still reject.
 - The README's steps for hosting the worker yourself now copy `cache.worker.js.map` along with
   `cache.worker.js`. The script names its source map in a `sourceMappingURL` comment, so copying
   the script alone left devtools requesting a missing map and warning about the 404.

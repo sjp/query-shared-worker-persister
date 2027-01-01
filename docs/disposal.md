@@ -9,7 +9,7 @@ const persister = createSharedWorkerPersister();
 persister.dispose();
 ```
 
-`createSharedWorkerStorage` has the same `dispose()`. Either way it settles whatever is in flight and closes the port, it is idempotent, and afterwards writes reject at once and reads resolve empty.
+`createSharedWorkerStorage` has the same `dispose()`. Either way it settles whatever is in flight and closes the port, it is idempotent, and afterwards the storage's writes reject at once and reads resolve empty. The per-query persister's own writes [resolve instead](per-query-persistence.md#when-a-write-fails), so queries still mounted carry on without it.
 
 For a connection whose life is one block — a test, a script — declare it with `using` and it is disposed on the way out:
 

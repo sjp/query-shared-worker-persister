@@ -1,13 +1,26 @@
 import { QueryClient } from "@tanstack/query-core";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { experimental_createSharedWorkerQueryPersister } from "./create-shared-worker-query-persister";
+import type { SharedWorkerQueryPersister } from "./create-shared-worker-query-persister";
+import type { PortAdapter } from "./shared-worker-storage";
 import {
+  createErrorPort,
   createFakePort,
   createRecordingPort,
   fakeSharedWorker,
+  recorder,
+  rejectionFrom,
+  storageCauseOf,
   withSharedWorker,
 } from "./test-utils";
 import { CacheStore } from "./worker/store";
+
+// The sources are type checked without Node's types, and these tests only run
+// in Node; this is the part of its `process` they use.
+declare const process: Record<
+  "on" | "off",
+  (event: "unhandledRejection", listener: (reason: unknown) => void) => void
+>;
 
 /**
  * The one-call wrapper around TanStack's per-query persister: what it derives
@@ -153,5 +166,178 @@ describe("experimental_createSharedWorkerQueryPersister", () => {
       await persister.restoreQueries(target);
       expect(target.getQueryData(["user", 1])).toBeUndefined();
     });
+  });
+});
+
+/** A port that answers reads from `store` and leaves every write unanswered. */
+function createUnwritablePort(store: CacheStore): PortAdapter {
+  const port = createFakePort(store);
+  const answer = port.postMessage;
+  port.postMessage = (request) => {
+    if (request.op === "getItem" || request.op === "entries") {
+      answer(request);
+    }
+  };
+  return port;
+}
+
+/** Fetch `["user", id]` through the persister with a client of its own. */
+async function fetchUser(persister: SharedWorkerQueryPersister, id = 1) {
+  const queryFn = vi.fn<() => Promise<string>>().mockResolvedValue("fresh");
+  const client = new QueryClient({
+    defaultOptions: { queries: { persister: persister.persisterFn } },
+  });
+  const data = await client.query({ queryKey: ["user", id], queryFn });
+  return { data, queryFn };
+}
+
+/**
+ * Run `fn`, give the saves TanStack schedules behind a fetch time to settle, and
+ * hand back every rejection nothing handled meanwhile.
+ */
+async function unhandledRejectionsDuring(fn: () => Promise<void>): Promise<unknown[]> {
+  const unhandled: unknown[] = [];
+  const listener = (reason: unknown) => void unhandled.push(reason);
+  process.on("unhandledRejection", listener);
+  try {
+    await fn();
+    await new Promise((resolve) => {
+      setTimeout(resolve, 50);
+    });
+  } finally {
+    process.off("unhandledRejection", listener);
+  }
+  return unhandled;
+}
+
+/** What the persister would have stored for `["user", 1]`. */
+function entry(dataUpdatedAt: number, buster = "") {
+  return JSON.stringify({
+    buster,
+    queryHash: '["user",1]',
+    queryKey: ["user", 1],
+    state: { data: "stored", dataUpdatedAt },
+  });
+}
+
+describe("a write the worker cannot answer", () => {
+  const storageKey = 'tanstack-query-["user",1]';
+
+  it.each([
+    ["unreadable", "{not json"],
+    ["expired", entry(1)],
+    ["busted", entry(Date.now(), "old")],
+  ])("still fetches a query whose %s entry cannot be removed", async (_, stored) => {
+    const store = new CacheStore();
+    store.setItem(storageKey, stored);
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({
+      port: createUnwritablePort(store),
+      timeoutMs: 20,
+      onError,
+    });
+
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      const { data, queryFn } = await fetchUser(persister);
+      expect(data).toBe("fresh");
+      expect(queryFn).toHaveBeenCalledTimes(1);
+    });
+
+    expect(unhandled).toEqual([]);
+    // The removal, then the save of the fetched data.
+    expect(reported.map((error) => error.code)).toEqual(["timeout", "timeout"]);
+
+    persister.dispose();
+  });
+
+  it("reports a closed connection once, however many queries are fetched after it", async () => {
+    const port = createFakePort();
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({ port, onError });
+    port.onclose?.(new Event("close"));
+
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      for (const id of [1, 2, 3]) {
+        expect((await fetchUser(persister, id)).data).toBe("fresh");
+      }
+    });
+
+    expect(unhandled).toEqual([]);
+    expect(reported.map((error) => error.code)).toEqual(["transport"]);
+
+    persister.dispose();
+  });
+
+  it("reports disposal once across the reads and writes that follow it", async () => {
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({
+      port: createFakePort(),
+      onError,
+    });
+    persister.dispose();
+
+    const unhandled = await unhandledRejectionsDuring(async () => {
+      const client = new QueryClient();
+      client.setQueryData(["user", 1], "fresh");
+      // A write comes first here, so it is what says so; the fetches are quiet.
+      await persister.persistQueryByKey(["user", 1], client);
+      expect(reported.map((error) => error.code)).toEqual(["disposed"]);
+      for (const id of [1, 2]) {
+        expect((await fetchUser(persister, id)).data).toBe("fresh");
+      }
+    });
+
+    expect(unhandled).toEqual([]);
+    expect(reported).toHaveLength(1);
+  });
+
+  it("reports each failed save with its cause, and resolves", async () => {
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({
+      port: createErrorPort("store is full"),
+      onError,
+    });
+    const client = new QueryClient();
+    client.setQueryData(["user", 1], "fresh");
+
+    await persister.persistQueryByKey(["user", 1], client);
+    await persister.persistQueryByKey(["user", 1], client);
+
+    expect(reported.map((error) => error.code)).toEqual(["protocol", "protocol"]);
+    expect(reported[0]?.message).toMatch(/could not write.*store is full/i);
+    expect(storageCauseOf(reported[0]).message).toBe("store is full");
+
+    persister.dispose();
+  });
+
+  it("completes garbage collection and removal when entries cannot be removed", async () => {
+    const store = new CacheStore();
+    store.setItem(storageKey, entry(1));
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({
+      port: createUnwritablePort(store),
+      timeoutMs: 20,
+      onError,
+    });
+
+    await expect(persister.persisterGc()).resolves.toBeUndefined();
+    await expect(persister.removeQueries()).resolves.toBeUndefined();
+    expect(reported.map((error) => error.code)).toEqual(["timeout", "timeout"]);
+
+    persister.dispose();
+  });
+
+  it("leaves writes made directly on `storage` rejecting, and unreported", async () => {
+    const { reported, onError } = recorder();
+    const persister = experimental_createSharedWorkerQueryPersister({
+      port: createErrorPort(),
+      onError,
+    });
+
+    expect((await rejectionFrom(() => persister.storage.setItem("k", "v"))).code).toBe("protocol");
+    expect((await rejectionFrom(() => persister.storage.removeItem("k"))).code).toBe("protocol");
+    expect(reported).toEqual([]);
+
+    persister.dispose();
   });
 });

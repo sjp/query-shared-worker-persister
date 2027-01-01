@@ -45,11 +45,21 @@ setInterval(() => {
 
 It only removes this persister's own keys, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
 
+## When a write fails
+
+A query never fails because its cache entry couldn't be written. When the worker can't store or remove an entry — a timeout, a worker that went away, a persister that was disposed — the persister reports the failure and carries on: a query whose stored entry is expired or unreadable still runs its `queryFn` when that entry can't be removed, and a fetch whose result can't be saved raises no unhandled rejection.
+
+So `persistQuery`, `persisterGc`, `removeQueries` and the persister's other functions resolve whether or not the worker took the write, and [`onError`](diagnostics.md) is the signal that it didn't. Where you need the answer from the call itself, write through the persister's `storage`, whose `setItem` and `removeItem` still reject:
+
+```typescript
+await queryPersister.storage.removeItem(key); // rejects if the worker didn't confirm it
+```
+
 ## What the wrapper does with `prefix`
 
 The per-query persister reads the entire store — on `restoreQueries`, on every garbage-collection pass and on `removeQueries` — and then keeps only the keys under its own `prefix`, which it joins to each query hash with a `-`. One worker's store holds every tab's entries, and every entry of any other app sharing that worker, so reading all of it copies the lot across the port to throw most of it away. So the wrapper builds its storage with `entriesPrefix` set to `prefix` followed by that `-` — `"MY_AWESOME_APP-"` above, `"tanstack-query-"` when you leave `prefix` alone — and the worker sends back only the matching pairs. This narrows what is transferred, not what is reachable: `getItem` and `setItem` on the storage still address the whole store, and any same-origin script can read all of it regardless (see [Security considerations](../README.md#security-considerations)).
 
-The two halves can still be assembled by hand, with `createSharedWorkerStorage` and TanStack's `experimental_createQueryPersister`, when you want a filter that isn't the persister's prefix — or none at all. Then the derivation above is yours to keep in step: `entriesPrefix` has to be the persister's `prefix` plus a `-`, and a mismatch is silent, because a listing that matches nothing is a valid answer and leaves `restoreQueries` restoring nothing.
+The two halves can still be assembled by hand, with `createSharedWorkerStorage` and TanStack's `experimental_createQueryPersister`, when you want a filter that isn't the persister's prefix — or none at all. Then the derivation above is yours to keep in step: `entriesPrefix` has to be the persister's `prefix` plus a `-`, and a mismatch is silent, because a listing that matches nothing is a valid answer and leaves `restoreQueries` restoring nothing. Failed writes are yours to handle as well: the storage's `setItem` and `removeItem` reject, and TanStack's persister lets that rejection fail a query or go unhandled.
 
 ```typescript
 import { experimental_createQueryPersister } from "@tanstack/query-persist-client-core";

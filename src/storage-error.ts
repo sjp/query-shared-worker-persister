@@ -28,10 +28,10 @@ export type SharedWorkerStorageErrorCode =
  *   doesn't speak.
  * - `disposed` — the request was made after `dispose()`.
  *
- * These reach a caller two ways: as the rejection of a write, and through the
- * storage's `onError` option. Where one failure was caused by another — the
+ * These reach a caller two ways: as the rejection of a storage's write, and
+ * through the `onError` option. Where one failure was caused by another — the
  * `DOMException` from a refused constructor, or the request failure behind a
- * read that resolved empty — that other error is the `cause`.
+ * reported read or write — that other error is the `cause`.
  */
 export class SharedWorkerStorageError extends Error {
   readonly code: SharedWorkerStorageErrorCode;

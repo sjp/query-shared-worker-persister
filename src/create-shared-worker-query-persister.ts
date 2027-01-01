@@ -3,7 +3,7 @@ import {
   PERSISTER_KEY_PREFIX,
 } from "@tanstack/query-persist-client-core";
 import type { StoragePersisterOptions } from "@tanstack/query-persist-client-core";
-import { createSharedWorkerStorage, splitConnectionOptions } from "./shared-worker-storage";
+import { createReportingStorage, splitConnectionOptions } from "./shared-worker-storage";
 import type {
   DisposablePersisterHandle,
   SharedWorkerConnectionOptions,
@@ -36,7 +36,9 @@ export interface SharedWorkerQueryPersister extends QueryPersister, DisposablePe
   /**
    * The storage this persister was built on, for the calls TanStack's persister
    * doesn't make on your behalf — reading a key another app wrote, say.
-   * `entries()` on it is already narrowed to this persister's own keys.
+   * `entries()` on it is already narrowed to this persister's own keys. Its
+   * `setItem` and `removeItem` reject when they fail, unlike the persister's own
+   * writes, which are reported and resolve.
    */
   readonly storage: SharedWorkerStorage;
 }
@@ -55,6 +57,11 @@ export interface SharedWorkerQueryPersister extends QueryPersister, DisposablePe
  * well. That is the reason to reach for this over assembling the two halves
  * yourself: they cannot drift apart.
  *
+ * A write the worker can't answer never fails a query: `persistQuery`,
+ * `persisterGc`, `removeQueries` and the rest resolve all the same, and the
+ * failure goes to `onError`, or to the console without one. To learn from the
+ * call itself whether a write succeeded, make it on the returned `storage`.
+ *
  * The storage stays reachable through the returned `storage` and `dispose()`,
  * for the short-lived persisters — tests, hot reloads, a micro-frontend being
  * unmounted — that have to give the connection back, and through `mode`, for
@@ -68,14 +75,37 @@ export function experimental_createSharedWorkerQueryPersister(
   options: CreateSharedWorkerQueryPersisterOptions = {},
 ): SharedWorkerQueryPersister {
   const { connection, rest: persisterOptions } = splitConnectionOptions(options);
-  const storage = createSharedWorkerStorage({
+  const { storage, reportWriteFailure } = createReportingStorage({
     ...connection,
     // TanStack joins `prefix` to each query hash with a `-`, and defaults the
     // prefix itself, so the filter is derived from the same two facts rather
     // than restated by the caller.
     entriesPrefix: `${persisterOptions.prefix ?? PERSISTER_KEY_PREFIX}-`,
   });
-  const persister = experimental_createQueryPersister({ ...persisterOptions, storage });
+  // TanStack saves without awaiting the result, and awaits a removal before it
+  // runs a query's `queryFn`, so a rejection from either would go unhandled or
+  // fail the query. Both report and resolve here instead.
+  const persister = experimental_createQueryPersister({
+    ...persisterOptions,
+    storage: {
+      getItem: storage.getItem,
+      entries: storage.entries,
+      setItem: async (key, value) => {
+        try {
+          await storage.setItem(key, value);
+        } catch (error) {
+          reportWriteFailure(error);
+        }
+      },
+      removeItem: async (key) => {
+        try {
+          await storage.removeItem(key);
+        } catch (error) {
+          reportWriteFailure(error);
+        }
+      },
+    },
+  });
   const dispose = () => {
     storage.dispose();
   };

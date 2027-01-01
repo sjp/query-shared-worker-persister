@@ -300,6 +300,16 @@ describe("diagnostics", () => {
     expect(reported).toEqual([]);
   });
 
+  it("reports no failed write, since its rejection already carries the error", async () => {
+    const { reported, onError } = recorder();
+    const storage = createSharedWorkerStorage({ port: createErrorPort(), onError });
+    await rejectionFrom(() => storage.setItem("k", "v"));
+    await rejectionFrom(() => storage.removeItem("k"));
+    storage.dispose();
+    await rejectionFrom(() => storage.setItem("k", "v"));
+    expect(reported).toEqual([]);
+  });
+
   it("tags a write the worker never answered as a timeout", async () => {
     const storage = createSharedWorkerStorage({ port: createDeadPort(), timeoutMs: 20 });
     expect((await rejectionFrom(() => storage.setItem("k", "v"))).code).toBe("timeout");
