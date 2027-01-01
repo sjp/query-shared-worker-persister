@@ -14,6 +14,7 @@ import {
   storageErrorFrom,
   withConsoleSpies,
   withDocument,
+  withLocation,
   withSharedWorker,
 } from "./test-utils";
 import type { StorageRequest } from "./worker/protocol";
@@ -211,6 +212,27 @@ describe("no-op fallback when SharedWorker is unavailable", () => {
     });
   });
 
+  it("points to workerUrl when the constructor refuses the default URL", async () => {
+    // Chromium's answer to a worker script the build put on a CDN. Its reason is
+    // the only place the URL can come from.
+    const reason =
+      "Failed to construct 'SharedWorker': Script at 'https://cdn.test/cache.worker-1a2b.js' " +
+      "cannot be accessed from origin 'https://app.test'.";
+    class ThrowingSharedWorker {
+      constructor() {
+        throw new DOMException(reason, "SecurityError");
+      }
+    }
+    const { reported, onError } = recorder();
+    await withSharedWorker(ThrowingSharedWorker, () => {
+      expect(createSharedWorkerStorage({ onError }).mode).toBe("noop");
+    });
+    expect(reported).toHaveLength(1);
+    expect(reported[0]?.code).toBe("unsupported");
+    expect(reported[0]?.message).toContain(reason);
+    expect(reported[0]?.message).toMatch(/on another origin, such as a CDN; .*set workerUrl/);
+  });
+
   it("does not warn or fall back when a port is injected", async () => {
     await withConsoleSpies(async ({ warn }) => {
       // In a browser, so the silence can only come from the injected port.
@@ -234,6 +256,46 @@ describe("when the SharedWorker itself fails", () => {
       worker.fail("404");
       await expect(inflight).rejects.toThrow(/SharedWorker failed: 404/);
     });
+  });
+
+  it("lists the usual causes and points to workerUrl when the script didn't load", async () => {
+    await withFailingWorker(async (worker, storage) => {
+      // What every browser fires for a script it couldn't load: no message, and
+      // nothing that names the script.
+      worker.fail("");
+      const { message } = await rejectionFrom(() => storage.setItem("k", "v"));
+      expect(message).toMatch(/^SharedWorker failed: worker could not be started\./);
+      expect(message).toMatch(/missing from the build output/);
+      expect(message).toMatch(/another origin/);
+      expect(message).toMatch(/Content Security Policy/);
+      expect(message).toMatch(/set workerUrl/);
+      // The default URL isn't known, so nothing that reads as one is given.
+      expect(message).not.toMatch(/\w+:\/\//);
+    });
+  });
+
+  it("names the workerUrl it tried, resolved as the browser resolves it", async () => {
+    for (const [thrown, expected] of [
+      [
+        "",
+        /could not be started from workerUrl https:\/\/app\.test\/shop\/w\.js\. Usual causes: .*Content Security Policy/,
+      ],
+      ["boom", /^SharedWorker from workerUrl https:\/\/app\.test\/shop\/w\.js failed: boom$/],
+    ] as const) {
+      const { reported, onError } = recorder();
+      const worker = fakeSharedWorker({ dead: true });
+      await withLocation({ href: "https://app.test/index.html" }, () =>
+        withDocument({ baseURI: "https://app.test/shop/" }, () =>
+          withSharedWorker(worker.FakeSharedWorker, () => {
+            createSharedWorkerStorage({ workerUrl: "w.js", onError });
+            worker.latest.fail(thrown);
+          }),
+        ),
+      );
+      expect(reported).toHaveLength(1);
+      expect(reported[0]?.code).toBe("transport");
+      expect(reported[0]?.message).toMatch(expected);
+    }
   });
 
   it("settles later requests immediately instead of waiting out the timeout", async () => {
@@ -371,6 +433,28 @@ describe("when the port refuses the message", () => {
 });
 
 describe("when the worker connection closes", () => {
+  it("covers a worker that never started, since its port closes as well", async () => {
+    // Where the browser has the `close` event, a script that didn't load closes
+    // the port, usually before `error` fires.
+    for (const [workerUrl, expected] of [
+      [undefined, /^SharedWorker connection was closed: .*never started.*set workerUrl/],
+      [
+        "https://app.test/w.js",
+        /^SharedWorker connection from workerUrl https:\/\/app\.test\/w\.js was closed: .*never started/,
+      ],
+    ] as const) {
+      const { reported, onError } = recorder();
+      const worker = fakeSharedWorker({ dead: true });
+      await withSharedWorker(worker.FakeSharedWorker, () => {
+        createSharedWorkerStorage({ workerUrl, onError });
+        worker.latest.port.onclose?.(new Event("close"));
+      });
+      expect(reported).toHaveLength(1);
+      expect(reported[0]?.code).toBe("transport");
+      expect(reported[0]?.message).toMatch(expected);
+    }
+  });
+
   it("rejects the in-flight writes with the transport error", async () => {
     await withClosingPort(async ({ closeFromWorker }, storage) => {
       const inflight = storage.setItem("k", "v");

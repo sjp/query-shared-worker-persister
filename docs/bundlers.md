@@ -15,6 +15,24 @@ Two more constraints on the emitted file:
 
 If the worker asset isn't there, the browser reports the load failure and the persister treats it as terminal — the error is logged once, and every request from then on fails immediately rather than waiting out its timeout (see [Browser support](browser-support.md)). Queries still work; nothing is persisted or shared.
 
+## When the worker doesn't load
+
+The same mistake is reported differently depending on the browser:
+
+| Report                                                                     | Usual causes                                                                                                                                                                                                          |
+| -------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `transport`, "worker could not be started"                                 | The worker is missing from the build output, a `Content-Security-Policy` blocks it, or, outside Chromium, the build put it on another origin.                                                                         |
+| `unsupported`, "SharedWorker could not be created", and `mode` is `"noop"` | In Chromium browsers such as Chrome and Edge, the build put the worker on another origin; the message quotes the browser's reason, which gives the URL. In any browser, the page isn't allowed to use shared workers. |
+
+Two exceptions: Parcel wraps a worker on another origin in a `blob:` script, so Chromium reports that as `transport` too. And Chromium sometimes reports nothing at all for a script that failed to load while the page itself was loading, in which case requests fail as `timeout`. Where the browser has a `close` event for ports, the `transport` message may say the connection was closed instead, and gives the same causes.
+
+With `workerUrl` set, each of these messages names the URL that was tried. Without it they can't: your bundler chose the URL, and neither it nor the browser tells the package what it is. To find it:
+
+- **Look in the build output** for the emitted worker. Vite and Parcel name it `cache.worker` followed by a hash; webpack and Rspack name it as they do any other chunk, so search the output for the text `onconnect`, which the worker contains. If no file has it, your bundler didn't emit the worker.
+- **Look in the developer tools.** Chrome, Edge and Safari list the request for the script in the network panel. When a Content Security Policy blocked the script, the console says so and gives its URL.
+
+If the worker is missing or on another origin, [host it yourself](#hosting-the-worker-yourself) and set `workerUrl`. If a policy blocks it, the policy has to allow it: a copy on your own origin is subject to the same policy.
+
 ## Vite's dev server
 
 Vite 8 needs no configuration, in production builds or on the dev server. Earlier releases build correctly too, but their dev server pre-bundles dependencies into `node_modules/.vite/deps` without carrying the worker reference along, so the URL there points at a `cache.worker.js` that doesn't exist and the worker fails to load during development only. On Vite 7 or older, leave this package out of pre-bundling:
@@ -58,7 +76,7 @@ The script ends with a `sourceMappingURL` comment naming `cache.worker.js.map` b
 
 The package also exports the subpath `@sjpnz/query-shared-worker-persister/cache.worker.js`, so a copy step that resolves rather than hard-codes a path — `import.meta.resolve("@sjpnz/query-shared-worker-persister/cache.worker.js")`, or a bundler plugin doing the same — keeps working if the published layout changes.
 
-The URL must be on the page's own origin, and a relative one is resolved against the document's base URL, so `<base href>` applies to it. One that resolves to another origin is refused with a `TypeError` when the storage or persister is created: a cross-origin worker script cannot be loaded, and a store is shared per origin in any case, so a copy on an asset domain would share nothing even if it did load. A same-origin URL the browser refuses for its own reasons is reported as a warning naming that URL, and you get the no-op storage; a URL it accepts but nothing is served at fails to load, which is the terminal failure described above.
+The URL must be on the page's own origin, and a relative one is resolved against the document's base URL, so `<base href>` applies to it. One that resolves to another origin is refused with a `TypeError` when the storage or persister is created: a cross-origin worker script cannot be loaded, and a store is shared per origin in any case, so a copy on an asset domain would share nothing even if it did load. A same-origin URL the browser refuses for its own reasons is reported as a warning, and you get the no-op storage; a URL it accepts but nothing is served at fails to load, which is the terminal failure described above. Both reports name the URL as it was resolved.
 
 It is an ES module and must be served as JavaScript. Every app that should share a store has to pass the same `workerUrl`, and changing it between deployments starts a fresh, empty worker — the same trade-off a content-hashed asset URL brings; [How sharing works](how-sharing-works.md) covers what that means for open tabs.
 

@@ -234,8 +234,9 @@ function missingWorkerUrl() {
 describe("a worker whose script cannot be loaded", () => {
   it("fails every request straight away and reports the failure once", async () => {
     const { reported, onError } = recorder();
+    const workerUrl = missingWorkerUrl();
     const storage = open({
-      workerUrl: missingWorkerUrl(),
+      workerUrl,
       // Far above the test timeout, so nothing below can settle by timing out:
       // every assertion here is about the load failure itself. Chromium builds
       // the SharedWorker without complaint and only fires `error` once it has
@@ -252,6 +253,10 @@ describe("a worker whose script cannot be loaded", () => {
     );
 
     expect(error.code).toBe("transport");
+    // Which of two messages this is depends on whether the port's `close` event,
+    // where the browser has one, arrives before `error`. Both name the URL.
+    expect(error.message).toContain(`from workerUrl ${new URL(workerUrl, location.href).href}`);
+    expect(error.message).toMatch(/Usual causes/);
     // The worker is gone for good, so a later read doesn't wait for a worker
     // that will never answer — and resolving it empty isn't reported a second
     // time, since the failure behind it was already reported.

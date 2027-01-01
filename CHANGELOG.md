@@ -63,6 +63,11 @@ version on npm instead.
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
   tooling used to develop this repository, and now lives in `devEngines`, which npm checks only
   when working in the repository itself. The informational `packageManager` field is gone too.
+- The reports for a worker that can't be created or loaded now give the usual causes (missing from
+  the build output, on another origin such as a CDN, or blocked by a Content Security Policy) and
+  point to `workerUrl`. With `workerUrl` set, they name the URL as it was resolved. They no longer
+  put a refused worker down to "this environment". The bundler requirements explain which report
+  each browser gives and how to find the URL your bundler chose.
 - Where there is no `SharedWorker` to persist to, `createSharedWorkerPersister` no longer runs
   `serialize` over the whole cache on every save only to drop the result.
 - The guides, "Supplying your own port" and "How sharing works" moved from the README into

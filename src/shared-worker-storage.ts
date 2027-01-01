@@ -528,7 +528,11 @@ function createConnectedStorage(
     : options.port
       ? // An injected port is the caller's own transport: there is no worker
         // behind it and so nothing of ours to take back off it.
-        { port: options.port, detach: () => {} }
+        {
+          port: options.port,
+          closedMessage: "SharedWorker connection was closed",
+          detach: () => {},
+        }
       : connectSharedWorker(options, handleWorkerFailure);
 
   // No connection where one was wanted means the constructor refused; there is
@@ -539,7 +543,7 @@ function createConnectedStorage(
   }
 
   if (connection) {
-    channel = openChannel(connection.port, timeoutMs, options, handleWorkerFailure);
+    channel = openChannel(connection, timeoutMs, options, handleWorkerFailure);
   }
 
   /** Post one request, unless this storage already knows how it has to end. */
@@ -662,7 +666,7 @@ function createConnectedStorage(
 }
 
 /**
- * Open a request channel over `port` and give it this package's reading of the
+ * Open a request channel over the connection's port and give it this package's reading of the
  * events on it that cannot be settled as a single request.
  *
  * An undeserializable message is the lesser fault: the port is still good, so it
@@ -680,7 +684,7 @@ function createConnectedStorage(
  * whose only possible outcome is that rejection.
  */
 function openChannel(
-  port: PortAdapter,
+  { port, closedMessage }: SharedWorkerConnection,
   timeoutMs: number,
   options: CreateSharedWorkerStorageOptions,
   onFatal: (error: SharedWorkerStorageError) => void,
@@ -697,7 +701,7 @@ function openChannel(
       );
     },
     onDisconnect: () => {
-      onFatal(new SharedWorkerStorageError("transport", "SharedWorker connection was closed"));
+      onFatal(new SharedWorkerStorageError("transport", closedMessage));
     },
     onIncompatiblePeer: onFatal,
   });
@@ -916,15 +920,9 @@ function validateWorkerUrl(workerUrl: string | URL): void {
   if (page.origin === "null") {
     return;
   }
-  const base = typeof document === "undefined" ? page : document.baseURI;
-  let resolved: URL;
-  try {
-    resolved = new URL(workerUrl, base);
-  } catch {
-    // Not a URL, so not one that can be placed on an origin.
-    return;
-  }
-  if (resolved.origin === page.origin) {
+  const resolved = resolveWorkerUrl(workerUrl);
+  // `undefined` is not a URL, so not one that can be placed on an origin.
+  if (resolved === undefined || resolved.origin === page.origin) {
     return;
   }
   throw new TypeError(
@@ -933,6 +931,20 @@ function validateWorkerUrl(workerUrl: string | URL): void {
       "A cross-origin worker script cannot be loaded, and a store is shared per " +
       "origin in any case; serve a copy of cache.worker.js from this origin instead.",
   );
+}
+
+/**
+ * `workerUrl` as the `SharedWorker` constructor resolves it, against the
+ * document's base URL, or `undefined` when it isn't a URL or is a relative one
+ * with no page to resolve it against.
+ */
+function resolveWorkerUrl(workerUrl: string | URL): URL | undefined {
+  const base = typeof document === "undefined" ? globalThis.location?.href : document.baseURI;
+  try {
+    return new URL(workerUrl, base);
+  } catch {
+    return undefined;
+  }
 }
 
 /** The rejection every request made after `dispose()` gets. */
@@ -969,6 +981,8 @@ function createNoopStorage(): ReportingStorage {
 /** A live `SharedWorker` connection: its port, and a way to let go of it. */
 interface SharedWorkerConnection {
   port: PortAdapter;
+  /** What to report if the port closes. */
+  closedMessage: string;
   /**
    * Take this package's handler back off the `SharedWorker` object, so a worker
    * that fails later has nothing to call and holds nothing of the storage.
@@ -983,9 +997,20 @@ interface SharedWorkerConnection {
  * `file:` document, or a policy that disables workers all expose `SharedWorker`
  * and then throw on construction, as does a `workerUrl` that is not a URL the
  * page can load. That is reported under the `unsupported` code and the caller
- * degrades to no-op storage; the report is phrased around `workerUrl` when
- * there is one, since a URL the caller chose is the likelier culprit than the
- * environment and is the thing they can act on.
+ * degrades to no-op storage.
+ *
+ * Every one of these reports names the resolved `workerUrl` when there is one, as the
+ * likeliest culprit and the thing the caller can act on. The default URL can't
+ * be named: bundlers rewrite it inside the constructor call and nowhere else, a
+ * second `new URL(...)` makes them emit a second copy of the worker under
+ * another URL, and no browser exposes the URL on the worker or its `error`
+ * event. Nor can it be checked for being on another origin beforehand, as
+ * `import.meta.url` is a `file:` path in some bundlers' output and may be on a
+ * different origin from the worker in others. Chromium throws for a
+ * cross-origin script, with the URL in its reason; Firefox and WebKit fire
+ * `error` instead. So those reports say what to look for, and point to
+ * `workerUrl`.
+ *
  * Callers must still have confirmed support (see
  * {@link isSharedWorkerSupported}); reaching here without `SharedWorker` at all
  * would throw a raw `ReferenceError`.
@@ -1003,6 +1028,9 @@ function connectSharedWorker(
   onFatal?: (error: SharedWorkerStorageError) => void,
 ): SharedWorkerConnection | undefined {
   const { namespace, workerUrl } = options;
+  // Resolved now, since a `<base href>` may change before a failure is reported.
+  const triedUrl =
+    workerUrl === undefined ? undefined : String(resolveWorkerUrl(workerUrl) ?? workerUrl);
   let worker: SharedWorker;
   try {
     const name = workerName(namespace);
@@ -1022,17 +1050,22 @@ function connectSharedWorker(
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const refusal =
-      workerUrl === undefined
-        ? `SharedWorker could not be created in this environment (${reason})`
-        : `SharedWorker could not be created from workerUrl ${String(workerUrl)} ` +
-          `(${reason}); check that it names a script this page can load`;
+      triedUrl === undefined
+        ? `SharedWorker could not be created (${reason})`
+        : `SharedWorker could not be created from workerUrl ${triedUrl} (${reason})`;
+    const advice =
+      triedUrl === undefined
+        ? "Either this page isn't allowed to use shared workers, or the build put the " +
+          "worker script on another origin, such as a CDN; in that case set workerUrl to a " +
+          "copy of cache.worker.js on the page's own origin."
+        : "Check that it names a script this page can load.";
     report(
       options,
       "warn",
       new SharedWorkerStorageError(
         "unsupported",
         `${refusal}; falling back to no-op storage. The query cache will not be ` +
-          "persisted or shared across tabs.",
+          `persisted or shared across tabs. ${advice}`,
         { cause },
       ),
     );
@@ -1040,16 +1073,53 @@ function connectSharedWorker(
   }
   worker.onerror = (event) => {
     onFatal?.(
-      new SharedWorkerStorageError(
-        "transport",
-        `SharedWorker failed: ${event.message || "worker could not be started"}`,
-      ),
+      new SharedWorkerStorageError("transport", workerFailureMessage(event.message, triedUrl)),
     );
   };
   return {
     port: worker.port,
+    closedMessage: workerClosedMessage(triedUrl),
     detach: () => {
       worker.onerror = null;
     },
   };
+}
+
+/**
+ * The message for a worker that failed after construction. An `error` event
+ * with a `message` is an exception thrown by a script that did load; one without
+ * says only that the worker never started, so the usual causes are listed.
+ * `triedUrl` is the resolved `workerUrl`, if there is one.
+ */
+function workerFailureMessage(thrown: string | undefined, triedUrl: string | undefined): string {
+  const source = fromWorkerUrl(triedUrl);
+  return thrown !== undefined && thrown !== ""
+    ? `SharedWorker${source} failed: ${thrown}`
+    : `SharedWorker failed: worker could not be started${source}. ` +
+        `Usual causes: ${loadFailureCauses(triedUrl)}`;
+}
+
+/**
+ * The message for a worker whose port closed. A worker that never started
+ * closes its port as well, and where the browser has the `close` event it
+ * usually arrives ahead of `error`, so this has to cover that case too.
+ */
+function workerClosedMessage(triedUrl: string | undefined): string {
+  return (
+    `SharedWorker connection${fromWorkerUrl(triedUrl)} was closed: the worker stopped, or ` +
+    `never started. Usual causes of the latter: ${loadFailureCauses(triedUrl)}`
+  );
+}
+
+function fromWorkerUrl(triedUrl: string | undefined): string {
+  return triedUrl === undefined ? "" : ` from workerUrl ${triedUrl}`;
+}
+
+function loadFailureCauses(triedUrl: string | undefined): string {
+  return triedUrl === undefined
+    ? "the worker script is missing from the build output, is on another origin than the " +
+        "page, or is blocked by a Content Security Policy. Look for it in the build output " +
+        "and the browser's network panel, or set workerUrl to a copy of cache.worker.js on " +
+        "the page's own origin."
+    : "no JavaScript file is served at that URL, or a Content Security Policy blocks it.";
 }
