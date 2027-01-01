@@ -69,7 +69,6 @@ version on npm instead.
   `removeQueries`, which the documentation lists among what the per-query persister returns and
   which reads the store through `entries()`, only arrived in 5.92.0, so on an older release it
   was not a function.
-
 - The package no longer declares `engines`, so installing it on any Node version, including with
   `engine-strict`, no longer warns or fails. The Node 24 requirement only ever described the
   tooling used to develop this repository, and now lives in `devEngines`, which npm checks only
