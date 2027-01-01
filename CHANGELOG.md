@@ -99,6 +99,9 @@ version on npm instead.
   after a fetch is reported through `onError` instead. As a result `persistQuery`, `persisterGc`,
   `removeQueries` and the persister's other functions resolve when a write fails, so `onError` is
   how to learn of it; `setItem` and `removeItem` on the persister's `storage` still reject.
+- A relative `workerUrl` that `<base href>` puts on another origin is now refused with the same
+  `TypeError` as any other cross-origin `workerUrl`. It used to pass that check and then fail as
+  an unsupported browser or a worker that couldn't be started.
 - The README's steps for hosting the worker yourself now copy `cache.worker.js.map` along with
   `cache.worker.js`. The script names its source map in a `sourceMappingURL` comment, so copying
   the script alone left devtools requesting a missing map and warning about the 404.

@@ -9,6 +9,7 @@ import {
   createFakePort,
   fakeSharedWorker,
   withConsoleSpies,
+  withDocument,
   withLocation,
   withSharedWorker,
 } from "./test-utils";
@@ -140,6 +141,33 @@ describe("the workerUrl option", () => {
           expect(storage.mode).toBe("shared-worker");
           storage.dispose();
         }
+      }),
+    );
+  });
+
+  it("resolves a relative URL against the document's base, as the constructor does", async () => {
+    // `<base href>` moves where a relative URL points without moving the page's
+    // own origin, which is still the one a worker script has to be on.
+    const { FakeSharedWorker } = fakeSharedWorker({ dead: true });
+    await withLocation(page, () =>
+      withSharedWorker(FakeSharedWorker, async () => {
+        await withDocument({ baseURI: "https://cdn.test/assets/" }, () => {
+          for (const workerUrl of ["/cache.worker.js", "cache.worker.js"]) {
+            expect(() => createSharedWorkerStorage({ workerUrl })).toThrow(TypeError);
+            expect(() => createSharedWorkerStorage({ workerUrl })).toThrow(
+              /the page is https:\/\/app\.test and \/?cache\.worker\.js resolves to https:\/\/cdn\.test/,
+            );
+          }
+          const absolute = "https://app.test/cache.worker.js";
+          expect(() => {
+            createSharedWorkerStorage({ workerUrl: absolute }).dispose();
+          }).not.toThrow();
+        });
+        await withDocument({ baseURI: "https://app.test/" }, () => {
+          const storage = createSharedWorkerStorage({ workerUrl: "cache.worker.js" });
+          expect(storage.mode).toBe("shared-worker");
+          storage.dispose();
+        });
       }),
     );
   });

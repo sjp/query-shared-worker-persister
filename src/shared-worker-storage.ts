@@ -161,7 +161,8 @@ export interface CreateSharedWorkerStorageOptions {
    * URL must be on the page's own origin: a cross-origin worker script can't be
    * loaded, and a store is shared per origin in any case, so one that resolves
    * elsewhere is refused with a `TypeError` here rather than left to surface as
-   * a browser that wouldn't build the worker.
+   * a browser that wouldn't build the worker. A relative URL resolves against
+   * the document's base URL, so `<base href>` applies to it.
    *
    * The URL is also half of the worker's identity, the other half being `name`,
    * so tabs share a store only while they agree on it: pass the same value in
@@ -895,6 +896,10 @@ function validateNamespace(namespace: string): void {
  * shared per origin in any case, so a copy on an asset domain would share
  * nothing even if it loaded. Naming both origins says that outright.
  *
+ * A relative URL is resolved as the constructor resolves it, against the
+ * document's base URL, which `<base href>` can put on another origin. The page's
+ * own origin doesn't follow the base, so that still comes from `location`.
+ *
  * Two cases are deliberately left to the constructor. Without a `location`
  * there is no origin to compare against and no worker being built anyway — a
  * server rendering the page — and a value that is not a URL at all can't be
@@ -911,9 +916,10 @@ function validateWorkerUrl(workerUrl: string | URL): void {
   if (page.origin === "null") {
     return;
   }
+  const base = typeof document === "undefined" ? page : document.baseURI;
   let resolved: URL;
   try {
-    resolved = new URL(workerUrl, page);
+    resolved = new URL(workerUrl, base);
   } catch {
     // Not a URL, so not one that can be placed on an origin.
     return;

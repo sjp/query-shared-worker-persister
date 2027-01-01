@@ -47,6 +47,21 @@ function hostedAt(copy: string) {
 }
 
 /**
+ * Run `fn` with a `<base href>` in the page, then take it out again. `fn` is
+ * synchronous so that nothing else the page loads is resolved against it.
+ */
+function withBase<T>(href: string, fn: () => T): T {
+  const base = document.createElement("base");
+  base.href = href;
+  document.head.prepend(base);
+  try {
+    return fn();
+  } finally {
+    base.remove();
+  }
+}
+
+/**
  * The built bundle's exports. Imported by URL at runtime, not by specifier,
  * because `dist/` is a build product: a static import would make type checking
  * and the Node suite depend on a build having happened first. The types still
@@ -330,6 +345,23 @@ describe("a worker hosted at an explicit workerUrl", () => {
     expect(() => open({ workerUrl: "https://cdn.example.test/cache.worker.js" })).toThrow(
       TypeError,
     );
+  });
+
+  it("refuses a relative URL that <base href> puts on another origin", () => {
+    withBase("https://cdn.example.test/", () => {
+      expect(() => open({ workerUrl: "/cache.worker.js" })).toThrow(TypeError);
+    });
+  });
+
+  it("loads a relative URL from where a same-origin <base href> puts it", async () => {
+    const key = uniqueKey("based");
+    const workerUrl = "cache.worker.js?based-copy";
+    const based = withBase(new URL("../dist/", import.meta.url).href, () => open({ workerUrl }));
+    const absolute = open({ workerUrl: hostedAt("based-copy") });
+
+    await based.setItem(key, "v");
+
+    await expect(absolute.getItem(key)).resolves.toBe("v");
   });
 });
 
