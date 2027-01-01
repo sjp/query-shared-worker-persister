@@ -72,6 +72,13 @@ version on npm instead.
 
 ### Fixed
 
+- With `createSharedWorkerPersister`, a removal the worker can't answer no longer stops a tab
+  persisting. When the stored cache is expired or carries another `buster`, `persistQueryClient`
+  removes it before it starts saving, and a failure there used to reject its `restored` promise
+  and leave the tab never saving again. The failure is now reported through `onError`, or to the
+  console without one, and the restore completes. As a result `removeClient()` resolves when it
+  fails, including when you call it yourself, so `onError` is how to learn of it; `removeItem` on a
+  storage from `createSharedWorkerStorage` still rejects.
 - A save that `createSharedWorkerPersister` couldn't make, because the worker didn't answer in time
   or answered with an error, is now reported through `onError`, or to the console without one.
   Without a `retry` hook it used to disappear. `retry` still receives the original error, and each

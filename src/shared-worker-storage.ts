@@ -212,11 +212,11 @@ export interface CreateSharedWorkerStorageOptions {
    *
    * A failed read is reported, because resolving empty hides it. A storage's
    * failed write is not, since its rejection already carries the error. The
-   * persisters report the ones they make, because TanStack leaves nobody to
-   * receive that rejection: the whole-cache persister's failed saves, once per
-   * attempt when `retry` makes several, and the per-query persister's failed
-   * writes. A terminal failure is reported once, where it happens, and not again
-   * for the calls that fail because of it. Calls that failed only because the storage was disposed are
+   * persisters report the saves and removals they make, because their own calls
+   * resolve whether or not the worker took the write; a whole-cache save is
+   * reported once per attempt when `retry` makes several. A terminal failure is
+   * reported once, where it happens, and not again for the calls that fail
+   * because of it. Calls that failed only because the storage was disposed are
    * reported once between them: the caller asked for the disposal, and a
    * persister reading on every query mount would otherwise repeat the same line
    * indefinitely.

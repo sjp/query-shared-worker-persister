@@ -28,6 +28,13 @@ export interface SharedWorkerPersister extends Persister, DisposablePersisterHan
  * if given, is called with the original error as well, and each attempt it makes
  * that fails is reported in turn.
  *
+ * A removal is reported in the same way, and `removeClient` resolves however it
+ * went, so that a restore that has to discard an expired or busted cache still
+ * completes and the tab goes on to save. Calling `removeClient` yourself
+ * therefore doesn't tell you whether the entry is gone; to find out from the
+ * call, remove the persister's `key` through a `createSharedWorkerStorage`
+ * built with the same `namespace` and `workerUrl`, whose `removeItem` rejects.
+ *
  * The storage stays reachable through the returned `dispose()`, for the
  * short-lived persisters — tests, hot reloads, a micro-frontend being unmounted
  * — that have to give the connection back, and through `mode`, for code that
@@ -53,7 +60,17 @@ export function createSharedWorkerPersister(
           throw error;
         }
       },
-      removeItem: storage.removeItem,
+      // `persistQueryClient` awaits this when the stored cache is expired or
+      // busted, and saves nothing for the life of the tab if it rejects. So it
+      // reports and resolves: an entry left behind is checked again by the next
+      // restore, and replaced by the next save.
+      removeItem: async (key) => {
+        try {
+          await storage.removeItem(key);
+        } catch (error) {
+          reportWriteFailure(error);
+        }
+      },
     },
   });
   const dispose = () => {

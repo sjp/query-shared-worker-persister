@@ -1,14 +1,15 @@
 import { QueryClient } from "@tanstack/query-core";
-import { persistQueryClientRestore } from "@tanstack/query-persist-client-core";
+import { persistQueryClient, persistQueryClientRestore } from "@tanstack/query-persist-client-core";
 import type { PersistedClient } from "@tanstack/query-persist-client-core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { createSharedWorkerPersister } from "./create-shared-worker-persister";
 import type { CreateSharedWorkerPersisterOptions } from "./create-shared-worker-persister";
-import { SharedWorkerStorageError } from "./shared-worker-storage";
+import { createSharedWorkerStorage, SharedWorkerStorageError } from "./shared-worker-storage";
 import {
   createDeadPort,
   createErrorPort,
   createFakePort,
+  createRecordingPort,
   fakeSharedWorker,
   recorder,
   storageCauseOf,
@@ -67,10 +68,12 @@ describe("createSharedWorkerPersister", () => {
   it("forwards timeoutMs to the storage", async () => {
     const { FakeSharedWorker } = fakeSharedWorker({ dead: true });
     await withSharedWorker(FakeSharedWorker, async () => {
-      const persister = createSharedWorkerPersister({ timeoutMs: 20 });
-      // The default is three orders of magnitude longer, so a rejection naming
+      const { reported, onError } = recorder();
+      const persister = createSharedWorkerPersister({ timeoutMs: 20, onError });
+      await persister.removeClient();
+      // The default is three orders of magnitude longer, so a report naming
       // 20ms can only have come from the option being passed through.
-      await expect(persister.removeClient()).rejects.toThrow(/timed out after 20ms/);
+      expect(reported[0]?.message).toMatch(/timed out after 20ms/);
     });
   });
 
@@ -91,8 +94,10 @@ describe("createSharedWorkerPersister", () => {
     try {
       const { FakeSharedWorker } = fakeSharedWorker({ dead: true });
       await withSharedWorker(FakeSharedWorker, async () => {
+        const { reported, onError } = recorder();
         const persister = createSharedWorkerPersister({
           timeoutMs: Number.POSITIVE_INFINITY,
+          onError,
         });
         const removing = Promise.resolve(persister.removeClient());
         const settled = vi.fn<(value: unknown) => void>();
@@ -102,7 +107,8 @@ describe("createSharedWorkerPersister", () => {
         await vi.advanceTimersByTimeAsync(60_000);
         expect(settled).not.toHaveBeenCalled();
         persister.dispose();
-        await expect(removing).rejects.toThrow(/disposed/);
+        await removing;
+        expect(reported.map((error) => error.code)).toEqual(["disposed"]);
       });
     } finally {
       vi.useRealTimers();
@@ -249,20 +255,24 @@ describe("createSharedWorkerPersister", () => {
     const { FakeSharedWorker } = fakeSharedWorker({ dead: true });
     await withSharedWorker(FakeSharedWorker, async () => {
       const controller = new AbortController();
-      const persister = createSharedWorkerPersister({ signal: controller.signal });
+      const { reported, onError } = recorder();
+      const persister = createSharedWorkerPersister({ signal: controller.signal, onError });
       const removing = persister.removeClient();
       controller.abort();
-      await expect(removing).rejects.toThrow(/disposed/);
+      await removing;
+      expect(reported.map((error) => error.code)).toEqual(["disposed"]);
     });
   });
 
   it("disposes the storage it created, with no signal involved", async () => {
     const worker = fakeSharedWorker({ dead: true });
     await withSharedWorker(worker.FakeSharedWorker, async () => {
-      const persister = createSharedWorkerPersister();
+      const { reported, onError } = recorder();
+      const persister = createSharedWorkerPersister({ onError });
       const removing = persister.removeClient();
       persister.dispose();
-      await expect(removing).rejects.toThrow(/disposed/);
+      await removing;
+      expect(reported.map((error) => error.code)).toEqual(["disposed"]);
       expect(worker.latest.close).toHaveBeenCalledTimes(1);
       // Idempotent, like the storage's own disposal.
       expect(() => {
@@ -275,13 +285,15 @@ describe("createSharedWorkerPersister", () => {
   it("disposes the storage at the end of a `using` block", async () => {
     const worker = fakeSharedWorker({ dead: true });
     await withSharedWorker(worker.FakeSharedWorker, async () => {
+      const { reported, onError } = recorder();
       let removing: Promise<unknown>;
       {
-        using persister = createSharedWorkerPersister();
+        using persister = createSharedWorkerPersister({ onError });
         removing = Promise.resolve(persister.removeClient());
       }
       expect(worker.latest.close).toHaveBeenCalledTimes(1);
-      await expect(removing).rejects.toThrow(/disposed/);
+      await removing;
+      expect(reported.map((error) => error.code)).toEqual(["disposed"]);
     });
   });
 
@@ -475,6 +487,106 @@ describe("a save the worker cannot answer", () => {
     await persister.persistClient(persistedClient());
     await expect(persister.restoreClient()).resolves.toBeUndefined();
     expect(reported).toHaveLength(1);
+  });
+});
+
+/** A port that answers everything except `removeItem`, which it records and drops. */
+function createPortIgnoringRemovals() {
+  const recording = createRecordingPort();
+  const answering = recording.port.postMessage.bind(recording.port);
+  recording.port.postMessage = (request) => {
+    if (request.op === "removeItem") {
+      recording.sent.push(request);
+    } else {
+      answering(request);
+    }
+  };
+  return recording;
+}
+
+/**
+ * `persistQueryClient` starts saving only once its restore has resolved, and the
+ * restore waits for the removal of a cache it can't use. So a removal that fails
+ * has to resolve, or the tab would never save again.
+ */
+describe("a removal the worker cannot answer", () => {
+  it.each([
+    { entry: "busted", stored: { timestamp: Date.now(), buster: "v1" } },
+    { entry: "expired", stored: { timestamp: 1, buster: "v2" } },
+  ])("still restores and goes on to save when the stored entry is $entry", async ({ stored }) => {
+    const { port, sent, store } = createPortIgnoringRemovals();
+    const { reported, onError } = recorder();
+    store.setItem("K", JSON.stringify({ ...persistedClient(), ...stored }));
+    const persister = createSharedWorkerPersister({
+      port,
+      key: "K",
+      timeoutMs: 20,
+      throttleTime: 0,
+      onError,
+    });
+    const queryClient = new QueryClient();
+    const [unsubscribe, restored] = persistQueryClient({ queryClient, persister, buster: "v2" });
+
+    await expect(restored).resolves.toBeUndefined();
+    expect(sent.map(({ op }) => op)).toEqual(["getItem", "removeItem"]);
+    expect(reported.map((error) => error.code)).toEqual(["timeout"]);
+    expect(storageCauseOf(reported[0]).message).toMatch(/timed out after 20ms/);
+
+    queryClient.setQueryData(["greeting"], "hello");
+    await vi.waitFor(() => {
+      expect(store.getItem("K")).toContain("hello");
+    });
+    // What was saved is a cache the next tab can use, so the stale one is gone.
+    await expect(persister.restoreClient()).resolves.toMatchObject({ buster: "v2" });
+    expect(reported).toHaveLength(1);
+
+    unsubscribe();
+    queryClient.clear();
+    persister.dispose();
+  });
+
+  it("resolves a direct removeClient, and reports each failure with its cause", async () => {
+    const { reported, onError } = recorder();
+    const persister = createSharedWorkerPersister({ port: createErrorPort("no"), onError });
+
+    await expect(persister.removeClient()).resolves.toBeUndefined();
+    await expect(persister.removeClient()).resolves.toBeUndefined();
+
+    expect(reported.map((error) => error.code)).toEqual(["protocol", "protocol"]);
+    expect(reported[0]?.message).toMatch(/could not write/i);
+    expect(storageCauseOf(reported[0]).message).toBe("no");
+
+    persister.dispose();
+  });
+
+  it("leaves a storage on the same worker to say whether the entry was removed", async () => {
+    const { FakeSharedWorker, constructions, store } = fakeSharedWorker();
+    await withSharedWorker(FakeSharedWorker, async () => {
+      const persister = createSharedWorkerPersister({ namespace: "app", key: "K" });
+      await persister.persistClient(persistedClient());
+
+      const storage = createSharedWorkerStorage({ namespace: "app" });
+      // The same script URL and name, which is what makes it the same store.
+      expect(constructions[1]).toEqual(constructions[0]);
+      await storage.removeItem("K");
+      expect(store.getItem("K")).toBeNull();
+
+      storage.dispose();
+      await expect(storage.removeItem("K")).rejects.toThrow(/disposed/);
+      persister.dispose();
+    });
+  });
+
+  it("reports a closed connection once, however many removals follow it", async () => {
+    const port = createFakePort();
+    const { reported, onError } = recorder();
+    const persister = createSharedWorkerPersister({ port, onError });
+    port.onclose?.(new Event("close"));
+
+    await persister.removeClient();
+    await persister.removeClient();
+
+    expect(reported.map((error) => error.code)).toEqual(["transport"]);
   });
 });
 

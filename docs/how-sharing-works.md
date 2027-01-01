@@ -27,6 +27,27 @@ Reads never reject. A `getItem` or `entries` the worker can't answer — a timeo
 
 That is deliberate, and it is about the store being shared. `persistQueryClient` treats a restore that throws as a corrupt cache, and responds by calling `removeClient()`; here that deletes the entry inside the worker, which is the entry every other tab is living off. So a tab that was only slow to read — a heavy page, a tab throttled in the background, a worker starting while the machine is busy — would not just fail to warm itself, it would erase everyone else's cache. Resolving empty keeps the damage local: that tab fetches from the network, and the shared store is left alone.
 
-The storage's writes still reject, so a save that didn't reach the worker reaches your own error handling when you call the storage directly. `createSharedWorkerPersister` [reports a failed save](diagnostics.md) and passes its error to your `retry` hook if you set one. The per-query persister reports a failed write and carries on instead ([why](per-query-persistence.md#when-a-write-fails)). And a genuine invalidation still clears the entry for everyone: a `buster` mismatch or an elapsed `maxAge` never goes through a failed read.
+The storage's writes still reject, so a save that didn't reach the worker reaches your own error handling when you call the storage directly. `createSharedWorkerPersister` [reports a failed save](diagnostics.md) and passes its error to your `retry` hook if you set one; a failed removal is reported too, and [doesn't reject](#when-a-removal-fails). The per-query persister reports a failed write and carries on instead ([why](per-query-persistence.md#when-a-write-fails)). And a genuine invalidation still clears the entry for everyone: a `buster` mismatch or an elapsed `maxAge` never goes through a failed read.
 
 If your application wants to know that the cache was unreachable, take the report through [`onError`](diagnostics.md); the value itself is indistinguishable from a cold cache by design.
+
+## When a removal fails
+
+`persister.removeClient()` on a persister from `createSharedWorkerPersister` resolves even when the worker couldn't remove the entry, and the failure is [reported](diagnostics.md) instead. `persistQueryClient` awaits that call while restoring a cache that has expired or carries another `buster`, and starts saving only once the restore has succeeded, so a rejection there would stop the tab persisting for as long as it stays open. Leaving the stale entry behind is safe: every restore checks `maxAge` and `buster` again, and the tab's next save replaces it.
+
+The same goes for a `removeClient()` you call yourself: the promise resolving doesn't mean the entry is gone, and `onError` is the signal that it may not be. A worker that has already failed, or a persister already disposed, is reported only [once](diagnostics.md), so a removal that fails after that adds no report of its own. Where you need the answer from the call itself, remove the entry through a storage connected to the same worker, whose writes reject:
+
+```typescript
+import { createSharedWorkerStorage } from "@sjpnz/query-shared-worker-persister";
+
+// the same `namespace` and `workerUrl` as the persister, if you set them
+const storage = createSharedWorkerStorage();
+try {
+  // the persister's `key`; this is the default
+  await storage.removeItem("REACT_QUERY_OFFLINE_CACHE"); // rejects if the worker didn't confirm it
+} finally {
+  storage.dispose();
+}
+```
+
+Either way, only the entry as it stands is removed: a tab that is still persisting writes it again with its next save.
