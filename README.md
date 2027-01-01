@@ -157,6 +157,7 @@ If the second tab fetches anyway, these are the usual reasons, in the order wort
 
 - **`persister.mode` is `"noop"`.** No worker was built, and nothing is being persisted or shared. Usually the browser has no `SharedWorker` — see [Browser support](docs/browser-support.md).
 - **The console reports that the worker failed to load.** The worker asset didn't reach your build's output, so its URL 404s. [Bundler requirements](docs/bundlers.md) covers which bundlers emit it and what to do when yours doesn't.
+- **The same report, but the worker is in the build output.** A `Content-Security-Policy` may be blocking it, and the console says so if it is. The policy needs `worker-src 'self'`, or a directive it falls back to that allows the script; see [Content Security Policy](docs/bundlers.md#content-security-policy).
 - **Nothing is reported and `mode` is `"shared-worker"`.** The cache is being shared and the queries are refetching on top of it, which is what a `staleTime` of `0` does. Check that the client from step 2 is the one the app is rendering with.
 - **It only happens once a tab has been idle for a few minutes.** A `gcTime` shorter than `maxAge` lets that tab [drop queries from the shared entry](docs/how-sharing-works.md#when-a-query-is-garbage-collected). Check the client for this too.
 
@@ -181,7 +182,7 @@ Nothing here is needed to get started. Each guide in [`docs/`](docs) stands on i
 
 - [Other frameworks](docs/other-frameworks.md): wiring the persister up without React's provider.
 - [Per-query persistence](docs/per-query-persistence.md): an entry per query rather than one for the whole cache, [removing stale entries](docs/per-query-persistence.md#removing-stale-entries), and [what the wrapper does with `prefix`](docs/per-query-persistence.md#what-the-wrapper-does-with-prefix).
-- [Bundler requirements](docs/bundlers.md): which bundlers emit the worker, [Vite's dev server](docs/bundlers.md#vites-dev-server), [Parcel's setting](docs/bundlers.md#parcel), and [hosting the worker yourself](docs/bundlers.md#hosting-the-worker-yourself).
+- [Bundler requirements](docs/bundlers.md): which bundlers emit the worker, [Vite's dev server](docs/bundlers.md#vites-dev-server), [Parcel's setting](docs/bundlers.md#parcel), [what a Content Security Policy has to allow](docs/bundlers.md#content-security-policy), and [hosting the worker yourself](docs/bundlers.md#hosting-the-worker-yourself).
 - [Browser support](docs/browser-support.md): the no-op fallback, a worker that fails or goes away, and [server-side rendering](docs/browser-support.md#server-side-rendering).
 - [Disposal](docs/disposal.md): releasing a persister's connection with `dispose()`, `using` or an `AbortSignal`.
 - [Request timeout](docs/request-timeout.md): how long a read or write waits for the worker.

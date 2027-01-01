@@ -31,7 +31,17 @@ With `workerUrl` set, each of these messages names the URL that was tried. Witho
 - **Look in the build output** for the emitted worker. Vite and Parcel name it `cache.worker` followed by a hash; webpack and Rspack name it as they do any other chunk, so search the output for the text `onconnect`, which the worker contains. If no file has it, your bundler didn't emit the worker.
 - **Look in the developer tools.** Chrome, Edge and Safari list the request for the script in the network panel. When a Content Security Policy blocked the script, the console says so and gives its URL.
 
-If the worker is missing or on another origin, [host it yourself](#hosting-the-worker-yourself) and set `workerUrl`. If a policy blocks it, the policy has to allow it: a copy on your own origin is subject to the same policy.
+If the worker is missing or on another origin, [host it yourself](#hosting-the-worker-yourself) and set `workerUrl`. If a policy blocks it, [change the policy](#content-security-policy): a copy on your own origin is subject to the same one.
+
+## Content Security Policy
+
+If your pages are served with a `Content-Security-Policy`, it has to allow the worker's script, which is always on the page's own origin:
+
+```
+Content-Security-Policy: worker-src 'self'
+```
+
+Without a `worker-src`, browsers check the script against the first of `child-src`, `script-src` and `default-src` that the policy has, and ignore the rest. So `script-src 'self'` or `default-src 'self'` allows the worker too, but `default-src 'self'` doesn't help a policy whose `script-src` lists only nonces or hashes: that needs the `worker-src`, unless it has `'strict-dynamic'`. Chromium, Firefox and WebKit all behave this way.
 
 ## Vite's dev server
 

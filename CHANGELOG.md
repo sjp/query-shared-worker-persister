@@ -37,6 +37,8 @@ version on npm instead.
   default `maxAge`.
 - The per-query persistence guide now explains which prefixes overlap: an app with the prefix `app`
   also restores and deletes the entries of one with the prefix `app-admin` on the same worker.
+- The bundler requirements now say what a Content Security Policy has to allow: `worker-src 'self'`, or
+  the `child-src`, `script-src` or `default-src` browsers use in its absence.
 
 ### Changed
 
