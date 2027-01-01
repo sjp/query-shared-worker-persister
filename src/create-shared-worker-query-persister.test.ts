@@ -187,7 +187,9 @@ async function fetchUser(persister: SharedWorkerQueryPersister, id = 1) {
   const client = new QueryClient({
     defaultOptions: { queries: { persister: persister.persisterFn } },
   });
-  const data = await client.query({ queryKey: ["user", id], queryFn });
+  // Its replacement, `query`, is missing from the oldest releases supported.
+  // oxlint-disable-next-line typescript/no-deprecated
+  const data = await client.fetchQuery({ queryKey: ["user", id], queryFn });
   return { data, queryFn };
 }
 
@@ -303,7 +305,10 @@ describe("a write the worker cannot answer", () => {
     await persister.persistQueryByKey(["user", 1], client);
     await persister.persistQueryByKey(["user", 1], client);
 
-    expect(reported.map((error) => error.code)).toEqual(["protocol", "protocol"]);
+    // The oldest supported releases resolve without waiting for the save.
+    await vi.waitFor(() => {
+      expect(reported.map((error) => error.code)).toEqual(["protocol", "protocol"]);
+    });
     expect(reported[0]?.message).toMatch(/could not write.*store is full/i);
     expect(storageCauseOf(reported[0]).message).toBe("store is full");
 
