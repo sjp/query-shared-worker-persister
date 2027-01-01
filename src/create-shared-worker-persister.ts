@@ -1,5 +1,5 @@
 import { createAsyncStoragePersister } from "@tanstack/query-async-storage-persister";
-import type { Persister } from "@tanstack/query-persist-client-core";
+import type { AsyncStorage, Persister } from "@tanstack/query-persist-client-core";
 import { createReportingStorage, splitConnectionOptions } from "./shared-worker-storage";
 import type {
   DisposablePersisterHandle,
@@ -45,33 +45,37 @@ export function createSharedWorkerPersister(
 ): SharedWorkerPersister {
   const { connection, rest: persisterOptions } = splitConnectionOptions(options);
   const { storage, reportWriteFailure } = createReportingStorage(connection);
+  const reportingStorage: AsyncStorage = {
+    getItem: storage.getItem,
+    // TanStack catches a failed save and, without a `retry`, drops the error,
+    // so it is reported on the way past. It still rejects, which is what
+    // `retry` runs on.
+    setItem: async (key, value) => {
+      try {
+        await storage.setItem(key, value);
+      } catch (error) {
+        reportWriteFailure(error);
+        throw error;
+      }
+    },
+    // `persistQueryClient` awaits this when the stored cache is expired or
+    // busted, and saves nothing for the life of the tab if it rejects. So it
+    // reports and resolves: an entry left behind is checked again by the next
+    // restore, and replaced by the next save.
+    removeItem: async (key) => {
+      try {
+        await storage.removeItem(key);
+      } catch (error) {
+        reportWriteFailure(error);
+      }
+    },
+  };
   const persister = createAsyncStoragePersister({
     ...persisterOptions,
-    storage: {
-      getItem: storage.getItem,
-      // TanStack catches a failed save and, without a `retry`, drops the error,
-      // so it is reported on the way past. It still rejects, which is what
-      // `retry` runs on.
-      setItem: async (key, value) => {
-        try {
-          await storage.setItem(key, value);
-        } catch (error) {
-          reportWriteFailure(error);
-          throw error;
-        }
-      },
-      // `persistQueryClient` awaits this when the stored cache is expired or
-      // busted, and saves nothing for the life of the tab if it rejects. So it
-      // reports and resolves: an entry left behind is checked again by the next
-      // restore, and replaced by the next save.
-      removeItem: async (key) => {
-        try {
-          await storage.removeItem(key);
-        } catch (error) {
-          reportWriteFailure(error);
-        }
-      },
-    },
+    // Given no storage, TanStack's persister does nothing at all. Given one that
+    // drops its writes, it would still run `serialize` over the whole cache on
+    // every save, for a result nobody keeps.
+    storage: storage.mode === "noop" ? undefined : reportingStorage,
   });
   const dispose = () => {
     storage.dispose();

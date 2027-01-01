@@ -202,6 +202,19 @@ describe("createSharedWorkerPersister", () => {
     });
   });
 
+  it("doesn't serialise the cache when nothing is persisted", async () => {
+    const serialize = vi.fn<() => string>(() => "serialised");
+    await withSharedWorker(undefined, async () => {
+      const persister = createSharedWorkerPersister({ serialize, throttleTime: 0 });
+      await persister.persistClient(persistedClient());
+      await persister.persistClient(persistedClient());
+      await expect(persister.restoreClient()).resolves.toBeUndefined();
+      await persister.removeClient();
+      persister.dispose();
+    });
+    expect(serialize).not.toHaveBeenCalled();
+  });
+
   it("forwards namespace as a dedicated worker name", async () => {
     const { FakeSharedWorker, constructions } = fakeSharedWorker();
     await withSharedWorker(FakeSharedWorker, () => {
