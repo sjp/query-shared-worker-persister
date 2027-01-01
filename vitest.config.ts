@@ -14,7 +14,7 @@ export default defineConfig({
         extends: true,
         test: {
           name: "node",
-          include: ["{src,docs}/**/*.test.ts"],
+          include: ["{src,docs}/**/*.test.ts", "scripts/*.test.mjs"],
           exclude: ["**/node_modules/**", "**/*.browser.test.ts"],
         },
       },
