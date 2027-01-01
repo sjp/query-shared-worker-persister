@@ -205,7 +205,7 @@ The subpaths export the same functions, classes and types as the root, so the tw
 
 ### `createSharedWorkerPersister(options?)`
 
-Builds a SharedWorker-backed storage and wraps it in TanStack's [`createAsyncStoragePersister`](https://tanstack.com/query/latest/docs/framework/react/plugins/createAsyncStoragePersister). Returns a `SharedWorkerPersister`: a TanStack `Persister` to pass as `persistOptions.persister`, with `dispose()`, `[Symbol.dispose]()` and `mode` added ([Disposal](docs/disposal.md), [Diagnostics](docs/diagnostics.md)).
+Builds a SharedWorker-backed storage and wraps it in TanStack's [`createAsyncStoragePersister`](https://tanstack.com/query/latest/docs/framework/react/plugins/createAsyncStoragePersister). Returns a `SharedWorkerPersister`: a TanStack `Persister` to pass as `persistOptions.persister`, with `dispose()`, `[Symbol.dispose]()` and `mode` added ([Disposal](docs/disposal.md), [Diagnostics](docs/diagnostics.md)). A save that fails is reported, whether or not `retry` is set.
 
 It takes every `createAsyncStoragePersister` option except `storage` (`key`, `throttleTime`, `serialize`, `deserialize`, `retry`), and the connection options it passes to the storage it builds: `namespace`, `timeoutMs`, `workerUrl`, `signal`, `port` and `onError`, which mean what they do on [`createSharedWorkerStorage`](#createsharedworkerstorageoptions).
 

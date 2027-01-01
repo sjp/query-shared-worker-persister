@@ -72,6 +72,11 @@ version on npm instead.
 
 ### Fixed
 
+- A save that `createSharedWorkerPersister` couldn't make, because the worker didn't answer in time
+  or answered with an error, is now reported through `onError`, or to the console without one.
+  Without a `retry` hook it used to disappear. `retry` still receives the original error, and each
+  attempt that fails is reported; a worker that failed or went away, and use after disposal, are
+  still reported once. Writes made directly on a storage reject without being reported, as before.
 - With `experimental_createSharedWorkerQueryPersister`, a write the worker can't answer no longer
   fails a query or raises an unhandled rejection. A query whose stored entry is expired, busted or
   unreadable now runs its `queryFn` even when that entry can't be removed, and a save that fails

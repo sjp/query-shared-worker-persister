@@ -6,9 +6,12 @@ import { createSharedWorkerPersister } from "./create-shared-worker-persister";
 import type { CreateSharedWorkerPersisterOptions } from "./create-shared-worker-persister";
 import { SharedWorkerStorageError } from "./shared-worker-storage";
 import {
+  createDeadPort,
+  createErrorPort,
   createFakePort,
   fakeSharedWorker,
   recorder,
+  storageCauseOf,
   storageErrorFrom,
   withConsoleSpies,
   withDocument,
@@ -356,6 +359,7 @@ describe("createSharedWorkerPersister", () => {
       const errors: unknown[] = [];
       const persister = createSharedWorkerPersister({
         timeoutMs: 20,
+        onError: () => {},
         // Giving up (returning nothing) ends the retry loop after one attempt.
         retry: ({ error }) => {
           errors.push(error);
@@ -370,6 +374,107 @@ describe("createSharedWorkerPersister", () => {
       expect(storageErrorFrom(error).code).toBe("timeout");
       expect(String(error)).toMatch(/timed out/);
     });
+  });
+});
+
+/**
+ * TanStack's persister catches a save that fails and, without a `retry`, drops
+ * the error, so these resolve however the save went and the report is what says
+ * that it didn't land.
+ */
+describe("a save the worker cannot answer", () => {
+  it("reports a save that timed out, with the timeout as its cause", async () => {
+    const { reported, onError } = recorder();
+    const persister = createSharedWorkerPersister({
+      port: createDeadPort(),
+      timeoutMs: 20,
+      onError,
+    });
+
+    await persister.persistClient(persistedClient());
+
+    expect(reported.map((error) => error.code)).toEqual(["timeout"]);
+    expect(reported[0]?.message).toMatch(/could not write.*timed out after 20ms/i);
+    expect(storageCauseOf(reported[0]).code).toBe("timeout");
+
+    persister.dispose();
+  });
+
+  it("warns on the console when there is no onError", async () => {
+    await withConsoleSpies(async ({ warn }) => {
+      const persister = createSharedWorkerPersister({ port: createDeadPort(), timeoutMs: 20 });
+      await persister.persistClient(persistedClient());
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(storageErrorFrom(warn.mock.calls[0]?.[1]).code).toBe("timeout");
+      persister.dispose();
+    });
+  });
+
+  it("reports every attempt `retry` makes, and hands it the original error", async () => {
+    const { reported, onError } = recorder();
+    const attempts: { error: Error; errorCount: number }[] = [];
+    const persister = createSharedWorkerPersister({
+      port: createErrorPort("store is full"),
+      onError,
+      retry: ({ persistedClient: client, error, errorCount }) => {
+        attempts.push({ error, errorCount });
+        return errorCount < 3 ? client : undefined;
+      },
+    });
+
+    await persister.persistClient(persistedClient());
+
+    expect(attempts.map(({ errorCount }) => errorCount)).toEqual([1, 2, 3]);
+    // One report per failed write, each caused by the very error `retry` got.
+    expect(reported).toHaveLength(3);
+    for (const [index, { error }] of attempts.entries()) {
+      expect(error.message).toBe("store is full");
+      expect(reported[index]?.cause).toBe(error);
+    }
+
+    persister.dispose();
+  });
+
+  it("reports a closed connection once, however many saves and retries follow it", async () => {
+    const port = createFakePort();
+    const { reported, onError } = recorder();
+    const errors: Error[] = [];
+    const persister = createSharedWorkerPersister({
+      port,
+      onError,
+      throttleTime: 0,
+      retry: ({ persistedClient: client, error, errorCount }) => {
+        errors.push(error);
+        return errorCount < 2 ? client : undefined;
+      },
+    });
+    port.onclose?.(new Event("close"));
+
+    await persister.persistClient(persistedClient());
+    await persister.persistClient(persistedClient());
+
+    expect(reported.map((error) => error.code)).toEqual(["transport"]);
+    // `retry` still hears about every attempt, with the error that was reported.
+    expect(errors).toHaveLength(4);
+    expect(errors.every((error) => error === reported[0])).toBe(true);
+
+    persister.dispose();
+  });
+
+  it("reports disposal once across the saves and reads that follow it", async () => {
+    const { reported, onError } = recorder();
+    const persister = createSharedWorkerPersister({
+      port: createFakePort(),
+      onError,
+      throttleTime: 0,
+    });
+    persister.dispose();
+
+    await persister.persistClient(persistedClient());
+    expect(reported.map((error) => error.code)).toEqual(["disposed"]);
+    await persister.persistClient(persistedClient());
+    await expect(persister.restoreClient()).resolves.toBeUndefined();
+    expect(reported).toHaveLength(1);
   });
 });
 

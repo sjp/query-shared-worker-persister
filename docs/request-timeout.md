@@ -1,6 +1,6 @@
 # Request timeout
 
-Every read and write waits up to 10 seconds for the worker to answer, after which the write rejects and the read resolves empty ([why](how-sharing-works.md#when-a-read-fails)). The per-query persister [reports the write](per-query-persistence.md#when-a-write-fails) rather than rejecting. Pass `timeoutMs` to change that — raise it if the worker starts slowly on your pages (a heavy first paint, or a throttled background tab), lower it if you would rather give up on the cache quickly and let the network serve the first render:
+Every read and write waits up to 10 seconds for the worker to answer, after which the write rejects and the read resolves empty ([why](how-sharing-works.md#when-a-read-fails)). A save that `createSharedWorkerPersister` makes is [reported](diagnostics.md) when it times out, and the per-query persister [reports its writes](per-query-persistence.md#when-a-write-fails) rather than rejecting. Pass `timeoutMs` to change that — raise it if the worker starts slowly on your pages (a heavy first paint, or a throttled background tab), lower it if you would rather give up on the cache quickly and let the network serve the first render:
 
 ```typescript
 const persister = createSharedWorkerPersister({ timeoutMs: 2_000 });
