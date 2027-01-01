@@ -999,10 +999,20 @@ function connectSharedWorker(
   const { namespace, workerUrl } = options;
   let worker: SharedWorker;
   try {
-    worker = new SharedWorker(workerUrl ?? new URL("./cache.worker.js", import.meta.url), {
-      type: "module",
-      name: workerName(namespace),
-    });
+    const name = workerName(namespace);
+    // Bundlers find the worker by matching this first call as it is written, so
+    // the `new URL(..., import.meta.url)` has to stay the constructor's direct
+    // argument. Folding `workerUrl` into it leaves some emitting no worker, and
+    // others copying it as a plain asset that can end up inlined. Vite 5 and
+    // older also read the options, and fail the build over a `name` that isn't
+    // a literal unless the comment tells them not to.
+    worker =
+      workerUrl === undefined
+        ? new SharedWorker(
+            new URL("./cache.worker.js", import.meta.url),
+            /* @vite-ignore */ { type: "module", name },
+          )
+        : new SharedWorker(workerUrl, { type: "module", name });
   } catch (cause) {
     const reason = cause instanceof Error ? cause.message : String(cause);
     const refusal =

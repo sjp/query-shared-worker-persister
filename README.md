@@ -176,7 +176,7 @@ Nothing here is needed to get started. Each guide in [`docs/`](docs) stands on i
 
 - [Other frameworks](docs/other-frameworks.md): wiring the persister up without React's provider.
 - [Per-query persistence](docs/per-query-persistence.md): an entry per query rather than one for the whole cache, [removing stale entries](docs/per-query-persistence.md#removing-stale-entries), and [what the wrapper does with `prefix`](docs/per-query-persistence.md#what-the-wrapper-does-with-prefix).
-- [Bundler requirements](docs/bundlers.md): which bundlers emit the worker, [Vite's dev server](docs/bundlers.md#vites-dev-server), and [hosting the worker yourself](docs/bundlers.md#hosting-the-worker-yourself).
+- [Bundler requirements](docs/bundlers.md): which bundlers emit the worker, [Vite's dev server](docs/bundlers.md#vites-dev-server), [Parcel's setting](docs/bundlers.md#parcel), and [hosting the worker yourself](docs/bundlers.md#hosting-the-worker-yourself).
 - [Browser support](docs/browser-support.md): the no-op fallback, a worker that fails or goes away, and [server-side rendering](docs/browser-support.md#server-side-rendering).
 - [Disposal](docs/disposal.md): releasing a persister's connection with `dispose()`, `using` or an `AbortSignal`.
 - [Request timeout](docs/request-timeout.md): how long a read or write waits for the worker.

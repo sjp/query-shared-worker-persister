@@ -74,6 +74,13 @@ version on npm instead.
 
 ### Fixed
 
+- Parcel 2 now emits the worker. The package constructed it in a form Parcel didn't recognise, so
+  the worker's URL led nowhere and nothing was persisted or shared. The bundler requirements
+  also give the `packageExports` setting Parcel needs to resolve the package's entry points.
+- Vite, webpack and Rspack now build the worker as a worker rather than copying it as a plain
+  asset. Vite minifies it, and never inlines it as a `data:` URL whatever `assetsInlineLimit` is.
+  webpack and Rspack now name it by `output.chunkFilename`, so include `[contenthash]` there if
+  you want its URL to change when the worker does.
 - With `createSharedWorkerPersister`, a removal the worker can't answer no longer stops a tab
   persisting. When the stored cache is expired or carries another `buster`, `persistQueryClient`
   removes it before it starts saving, and a failure there used to reject its `restored` promise

@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "build:vite": "vite build --outDir dist/vite",
+    "build:vite": "vite build --outDir dist/vite --assetsInlineLimit 1000000",
     "build:webpack": "webpack --config webpack.config.js",
     "dev:vite": "vite"
   },

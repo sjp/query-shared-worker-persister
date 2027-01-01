@@ -10,6 +10,10 @@
 // checks in a real browser that two pages share one worker and a value written
 // by one is read by the other.
 //
+// The Vite production build raises `assetsInlineLimit` far above the worker's
+// size, so it emits a worker file only while Vite recognises the reference as a
+// worker; a plain asset would be inlined as a `data:` URL.
+//
 // For each production build it also deletes the emitted worker and checks that
 // the same round trip then fails, so a harness that passes no matter what the
 // bundler did would be caught.

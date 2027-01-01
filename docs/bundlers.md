@@ -11,7 +11,7 @@ Your bundler has to recognise that pattern _inside a dependency in `node_modules
 Two more constraints on the emitted file:
 
 - **It must be served from the same origin as your page.** A cross-origin worker script cannot be loaded at all, and sharing is per-origin anyway, so a copy on a separate asset domain gets you nothing. If your build uploads assets to a CDN on another origin, use `workerUrl` below to point at a same-origin copy.
-- **Its URL is half the worker's identity.** Tabs share a store only while they load the worker from the same URL and under the same name — see [Which tabs share a worker](how-sharing-works.md#which-tabs-share-a-worker).
+- **Its URL is half the worker's identity.** Tabs share a store only while they load the worker from the same URL and under the same name — see [Which tabs share a worker](how-sharing-works.md#which-tabs-share-a-worker). Vite and Parcel put a content hash in its file name. webpack and Rspack treat it as a chunk, so it is named by `output.chunkFilename`, which has no hash by default: include `[contenthash]` there if an update to the worker should get a URL of its own.
 
 If the worker asset isn't there, the browser reports the load failure and the persister treats it as terminal — the error is logged once, and every request from then on fails immediately rather than waiting out its timeout (see [Browser support](browser-support.md)). Queries still work; nothing is persisted or shared.
 
@@ -29,6 +29,16 @@ export default defineConfig({
 ```
 
 The setting does no harm on Vite 8, so a project moving between versions can keep it.
+
+## Parcel
+
+Parcel 2 doesn't read a package's `exports` unless told to, so without this setting it fails the build with `Failed to resolve` on every import of this package. Turn it on in your app's `package.json`:
+
+```json
+{
+  "@parcel/resolver-default": { "packageExports": true }
+}
+```
 
 ## Hosting the worker yourself
 
