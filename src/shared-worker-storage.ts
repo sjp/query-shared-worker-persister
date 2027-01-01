@@ -332,14 +332,15 @@ function isDocumentEnvironment(): boolean {
  * with the matching `id`, so concurrent calls never cross wires.
  *
  * With no `port` injected this spins up the shared `cache.worker.ts`. When
- * `SharedWorker` is unavailable (e.g. Chrome on Android, some webviews) — or is
- * present but refuses to be constructed, as on an opaque origin — it falls back
- * to a no-op storage — TanStack Query then runs with its normal in-memory cache
- * and no cross-tab persistence — and reports it once. Where there is no document
- * at all, as on a server rendering the page, the same fallback is handed back
- * without a report: nothing there could have had a worker. Use
- * {@link isSharedWorkerSupported} to detect and branch before reaching this, or
- * read `mode` on the result to see which storage you were given.
+ * `SharedWorker` is unavailable (e.g. Chrome on Android before version 148,
+ * some webviews) — or is present but refuses to be constructed, as on an opaque
+ * origin — it falls back to a no-op storage — TanStack Query then runs with its
+ * normal in-memory cache and no cross-tab persistence — and reports it once.
+ * Where there is no document at all, as on a server rendering the page, the
+ * same fallback is handed back without a report: nothing there could have had a
+ * worker. Use {@link isSharedWorkerSupported} to detect and branch before
+ * reaching this, or read `mode` on the result to see which storage you were
+ * given.
  *
  * If the worker fails to start — most often because its asset URL didn't resolve
  * in the consumer's bundle, which `workerUrl` exists to work around — the failure
@@ -666,8 +667,8 @@ function createConnectedStorage(
 }
 
 /**
- * Open a request channel over the connection's port and give it this package's reading of the
- * events on it that cannot be settled as a single request.
+ * Open a request channel over the connection's port and give it this package's
+ * reading of the events on it that cannot be settled as a single request.
  *
  * An undeserializable message is the lesser fault: the port is still good, so it
  * is reported and nothing else — the one request whose answer was lost settles
@@ -993,20 +994,20 @@ interface SharedWorkerConnection {
 /**
  * Instantiate the shared `cache.worker.ts` and return its port together with a
  * `detach` that takes this package's handler back off the worker, or
- * `undefined` if the constructor rejected the call — an opaque origin, a `blob:`/`data:`/
- * `file:` document, or a policy that disables workers all expose `SharedWorker`
- * and then throw on construction, as does a `workerUrl` that is not a URL the
- * page can load. That is reported under the `unsupported` code and the caller
- * degrades to no-op storage.
+ * `undefined` if the constructor rejected the call — an opaque origin, a
+ * `blob:`/`data:`/`file:` document, or a policy that disables workers all
+ * expose `SharedWorker` and then throw on construction, as does a `workerUrl`
+ * that is not a URL the page can load. That is reported under the `unsupported`
+ * code and the caller degrades to no-op storage.
  *
- * Every one of these reports names the resolved `workerUrl` when there is one, as the
- * likeliest culprit and the thing the caller can act on. The default URL can't
- * be named: bundlers rewrite it inside the constructor call and nowhere else, a
- * second `new URL(...)` makes them emit a second copy of the worker under
- * another URL, and no browser exposes the URL on the worker or its `error`
- * event. Nor can it be checked for being on another origin beforehand, as
- * `import.meta.url` is a `file:` path in some bundlers' output and may be on a
- * different origin from the worker in others. Chromium throws for a
+ * Every one of these reports names the resolved `workerUrl` when there is one,
+ * as the likeliest culprit and the thing the caller can act on. The default URL
+ * can't be named: bundlers rewrite it inside the constructor call and nowhere
+ * else, a second `new URL(...)` makes them emit a second copy of the worker
+ * under another URL, and no browser exposes the URL on the worker or its
+ * `error` event. Nor can it be checked for being on another origin beforehand,
+ * as `import.meta.url` is a `file:` path in some bundlers' output and may be on
+ * a different origin from the worker in others. Chromium throws for a
  * cross-origin script, with the URL in its reason; Firefox and WebKit fire
  * `error` instead. So those reports say what to look for, and point to
  * `workerUrl`.
