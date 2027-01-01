@@ -35,6 +35,8 @@ version on npm instead.
 - The documentation now covers `gcTime`: at its default of 5 minutes, a tab left idle removes queries
   from the shared entry for every tab. The getting-started code sets it to 24 hours, to match the
   default `maxAge`.
+- The per-query persistence guide now explains which prefixes overlap: an app with the prefix `app`
+  also restores and deletes the entries of one with the prefix `app-admin` on the same worker.
 
 ### Changed
 

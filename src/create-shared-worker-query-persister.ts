@@ -36,9 +36,9 @@ export interface SharedWorkerQueryPersister extends QueryPersister, DisposablePe
   /**
    * The storage this persister was built on, for the calls TanStack's persister
    * doesn't make on your behalf — reading a key another app wrote, say.
-   * `entries()` on it is already narrowed to this persister's own keys. Its
-   * `setItem` and `removeItem` reject when they fail, unlike the persister's own
-   * writes, which are reported and resolve.
+   * `entries()` on it is already narrowed to the keys under this persister's
+   * `prefix`. Its `setItem` and `removeItem` reject when they fail, unlike the
+   * persister's own writes, which are reported and resolve.
    */
   readonly storage: SharedWorkerStorage;
 }
@@ -56,6 +56,10 @@ export interface SharedWorkerQueryPersister extends QueryPersister, DisposablePe
  * bring back this app's entries rather than everything else on the worker as
  * well. That is the reason to reach for this over assembling the two halves
  * yourself: they cannot drift apart.
+ *
+ * Apps sharing a worker need prefixes that don't overlap: `"app"` also matches
+ * the keys of `"app-admin"`, and would restore and delete that app's entries. A
+ * `namespace` avoids the question by giving an app a store of its own.
  *
  * A write the worker can't answer never fails a query: `persistQuery`,
  * `persisterGc`, `removeQueries` and the rest resolve all the same, and the

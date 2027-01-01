@@ -10,8 +10,8 @@ import { QueryClient } from "@tanstack/react-query";
 import { experimental_createSharedWorkerQueryPersister } from "@sjpnz/query-shared-worker-persister/query-persister";
 
 export const queryPersister = experimental_createSharedWorkerQueryPersister({
-  // Every key this persister writes starts with `prefix`; give each app its own
-  // so apps sharing a worker don't restore each other's queries.
+  // Every key this persister writes starts with `prefix` and a `-`. Apps sharing
+  // a worker need prefixes that don't overlap; see "Choosing a prefix" below.
   prefix: "MY_AWESOME_APP",
   maxAge: 1000 * 60 * 60, // discard anything older on restore
 });
@@ -31,6 +31,12 @@ await queryPersister.restoreQueries(queryClient);
 
 Use this _instead of_ `PersistQueryClientProvider` and `createSharedWorkerPersister`, not alongside them; running both persists the same data twice under different keys. Note that the API it wraps is marked experimental by TanStack and its shape may change in a minor release, which is why this one carries the same prefix on its name.
 
+## Choosing a `prefix`
+
+Apps that [share a worker](how-sharing-works.md#which-tabs-share-a-worker) share its store, and a persister takes every key starting with its `prefix` and a `-` to be its own. So each app needs a different `prefix`, and none may start with another's followed by a `-`. `app` and `app-admin` break that rule: `app` looks for keys starting with `app-`, which `app-admin-…` does too. The `app` persister would then restore `app-admin`'s queries, delete them when its `maxAge` or `buster` rules them out, and delete them all on `removeQueries()`. `app-store` and `app-admin` don't overlap, and nor do `app` and `app_admin`.
+
+The package can't warn about an overlap, because it can't see the prefixes other apps chose. Where you don't control them all, give each app its own `namespace` instead: it gets a worker and a store to itself, so its `prefix` can't overlap with another app's.
+
 ## Removing stale entries
 
 Nothing in the worker limits how much it holds, so with a key per query hash the store grows with every distinct query an app persists: each search term, page number or id is a key of its own. `maxAge` doesn't remove those keys by itself. An expired entry is deleted only when something reads it — `persisterFn` when that query is next used, or `restoreQueries`, which drops the expired entries it passes over. `restoreQueries` runs once, at startup, and the worker outlives any one tab: as long as one tab on the origin stays open, the keys written after it started stay in memory, used or not.
@@ -45,7 +51,7 @@ setInterval(() => {
 }, PERSISTER_GC_INTERVAL);
 ```
 
-It only removes this persister's own keys, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
+It only removes keys under this persister's `prefix`, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
 
 ## When a write fails
 
