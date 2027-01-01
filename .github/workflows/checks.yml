@@ -143,14 +143,27 @@ jobs:
       - run: npx vitest run --project "browser (${{ matrix.browser }}*"
 
   # Packs this exact build, installs the tarball into a small app the way a
-  # consumer would, and checks in Chromium that Vite and webpack production
-  # builds and the Vite dev server all emit a worker that two pages share. The
-  # fixture's bundlers float within their majors, so a new release that stops
-  # emitting the worker shows up here.
+  # consumer would, and checks in Chromium that each bundler's production build,
+  # and Vite's dev server, emit a worker that two pages share. The bundlers float
+  # within their majors, so a new release that stops emitting the worker shows up
+  # here.
   bundlers:
-    name: Consumer bundlers
+    name: Consumer bundlers (${{ matrix.bundlers }})
     needs: lint-build
     runs-on: ubuntu-latest
+
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - bundlers: vite webpack rspack
+          # A fresh install of Parcel can stop building anything because of a
+          # release of something it depends on, so its leg reports failures
+          # without failing the workflow.
+          - bundlers: parcel
+            experimental: true
+
+    continue-on-error: ${{ matrix.experimental == true }}
 
     steps:
       - uses: actions/checkout@v7
@@ -166,4 +179,4 @@ jobs:
         with:
           name: dist
           path: dist/
-      - run: npm run test:bundlers
+      - run: npm run test:bundlers -- ${{ matrix.bundlers }}

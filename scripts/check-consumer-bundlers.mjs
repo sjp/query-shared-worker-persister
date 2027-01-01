@@ -4,19 +4,24 @@
 // `new URL("./cache.worker.js", import.meta.url)` reference inside
 // `node_modules`, emits the worker and rewrites the URL to point at it. Nothing
 // in this repository's own build exercises that, so this script does it the way
-// a consumer would: it packs the built package, installs the tarball into a
-// copy of `scripts/consumer-fixture` outside the repository, and then, for a
-// Vite production build, a webpack production build and the Vite dev server,
-// checks in a real browser that two pages share one worker and a value written
-// by one is read by the other.
+// a consumer would: it packs the built package and, for each bundler, installs
+// the tarball and that bundler into its own copy of `scripts/consumer-fixture`
+// outside the repository. It then checks in a real browser, against the
+// production build and against Vite's dev server, that two pages share one
+// worker and a value written by one is read by the other.
 //
-// The Vite production build raises `assetsInlineLimit` far above the worker's
+// The Vite production builds raise `assetsInlineLimit` far above the worker's
 // size, so it emits a worker file only while Vite recognises the reference as a
 // worker; a plain asset would be inlined as a `data:` URL.
 //
 // For each production build it also deletes the emitted worker and checks that
 // the same round trip then fails, so a harness that passes no matter what the
-// bundler did would be caught.
+// bundler did would be caught. Likewise the dev servers of the Vite releases the
+// documentation gives a setting for have to fail without it, so that advice can
+// be dropped once it stops being true.
+//
+// Checks every bundler, or only those named as arguments (`vite`, `webpack`,
+// `rspack`, `parcel`), and goes on to the next one when one fails.
 //
 // Needs `npm run build` first and Playwright's Chromium installed.
 
@@ -37,12 +42,35 @@ const fixture = join(root, "scripts", "consumer-fixture");
 // names it.
 const WORKER_MARKER = "onconnect";
 
-// The dev server as a consumer runs it with no configuration at all, and with
-// the `optimizeDeps.exclude` the documentation gives for older Vite releases.
-/** @type {[string, string[]][]} */
-const DEV_SERVER_CONFIGS = [
-  ["with no configuration", []],
-  ["with optimizeDeps.exclude", ["--config", "vite.optimize-deps-exclude.config.js"]],
+/**
+ * @typedef {object} Bundler
+ * @property {string} id - What selects it on the command line. The fixture's
+ * `build:<id>` script builds into `dist/<id>` with it.
+ * @property {string} name - Its name and major version, for the report.
+ * @property {string[]} packages - What to install for it. Ranges float within a
+ * major, so a new release that stops emitting the worker shows up here.
+ * @property {boolean} [devServerNeedsExclude] - For Vite, whether its dev server
+ * only works with the `optimizeDeps.exclude` the documentation gives.
+ */
+
+// Vite 5 is here because Vite 4 and 5 parse the worker's options, and are the
+// only ones to fail the build if they aren't told to ignore them.
+/** @type {Bundler[]} */
+const BUNDLERS = [
+  { id: "vite", name: "Vite 8", packages: ["vite@^8.3.0"], devServerNeedsExclude: false },
+  { id: "vite", name: "Vite 7", packages: ["vite@^7.0.0"], devServerNeedsExclude: true },
+  { id: "vite", name: "Vite 5", packages: ["vite@^5.0.0"], devServerNeedsExclude: true },
+  {
+    id: "webpack",
+    name: "webpack 5",
+    packages: ["webpack@^5.100.0", "webpack-cli@^6.0.0", "html-webpack-plugin@^5.6.0"],
+  },
+  { id: "rspack", name: "Rspack 2", packages: ["@rspack/core@^2.0.0", "@rspack/cli@^2.0.0"] },
+  { id: "rspack", name: "Rspack 1", packages: ["@rspack/core@^1.0.0", "@rspack/cli@^1.0.0"] },
+  // Parcel 2.16.4 accepts any `@lezer/lr` 1.x, but current ones stop it building
+  // anything at all ("Undefined dialect json specified"), so this installs one
+  // it works with.
+  { id: "parcel", name: "Parcel 2", packages: ["parcel@^2.16.4", "@lezer/lr@1.4.2"] },
 ];
 
 /**
@@ -316,6 +344,29 @@ async function checkRoundTrip(browser, url) {
 }
 
 /**
+ * Check that the app at `url` runs but its worker doesn't load, which the storage
+ * reports when the app first uses it. Any other failure, such as a page that
+ * never ran, is passed on rather than taken for that one.
+ *
+ * @param {import("playwright").Browser} browser - The browser to open the pages in.
+ * @param {string} url - Where the app is served.
+ */
+async function checkWorkerDoesNotLoad(browser, url) {
+  try {
+    await checkRoundTrip(browser, url);
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      error.message.startsWith("setItem: failed: SharedWorkerStorageError")
+    ) {
+      return;
+    }
+    throw error;
+  }
+  throw new Error("the round trip passed, but the worker should not have loaded");
+}
+
+/**
  * Check a production build: it must emit the worker, round-trip a value through
  * it, and stop doing so once the worker is gone.
  *
@@ -331,55 +382,98 @@ async function checkProductionBuild(browser, name, outDir) {
     console.log(`ok - ${name} emits a working worker (${relative(outDir, worker)})`);
 
     await rm(worker);
-    const stillPassed = await checkRoundTrip(browser, server.url).then(
-      () => true,
-      () => false,
-    );
-    if (stillPassed) {
-      throw new Error(`${name}: the round trip still passed with the worker deleted`);
-    }
+    await checkWorkerDoesNotLoad(browser, server.url);
     console.log(`ok - ${name} fails the check once its worker is deleted`);
   } finally {
     await server.close();
   }
 }
 
-const workDir = await mkdtemp(join(tmpdir(), "consumer-fixture-"));
-let failed = false;
-try {
-  // `npm pack` prints the tarball's file name as the last line of its output.
-  const packed = await run("npm", ["pack", "--pack-destination", workDir], root);
-  const tarball = join(workDir, packed.trim().split("\n").at(-1) ?? "");
+/**
+ * Check Vite's dev server with the documented `optimizeDeps.exclude`, and with no
+ * configuration at all, which has to work or fail as the documentation says.
+ *
+ * @param {import("playwright").Browser} browser - The browser to check it in.
+ * @param {string} name - Vite's name and major version, for the report.
+ * @param {string} app - The installed fixture.
+ * @param {boolean} needsExclude - Whether it has to fail without the setting.
+ */
+async function checkViteDevServer(browser, name, app, needsExclude) {
+  const excluding = await startViteDevServer(app, [
+    "--config",
+    "vite.optimize-deps-exclude.config.js",
+  ]);
+  try {
+    await checkRoundTrip(browser, excluding.url);
+    console.log(`ok - ${name} dev server with optimizeDeps.exclude serves a working worker`);
+  } finally {
+    await excluding.close();
+  }
 
-  const app = join(workDir, "app");
+  const unconfigured = await startViteDevServer(app, []);
+  try {
+    if (needsExclude) {
+      await checkWorkerDoesNotLoad(browser, unconfigured.url);
+      console.log(`ok - ${name} dev server needs optimizeDeps.exclude`);
+    } else {
+      await checkRoundTrip(browser, unconfigured.url);
+      console.log(`ok - ${name} dev server with no configuration serves a working worker`);
+    }
+  } finally {
+    await unconfigured.close();
+  }
+}
+
+/**
+ * Install the package and one bundler into a fresh copy of the fixture, and check
+ * everything the documentation says works with it.
+ *
+ * @param {import("playwright").Browser} browser - The browser to check it in.
+ * @param {Bundler} bundler - The bundler to check.
+ * @param {string} tarball - The packed package.
+ * @param {string} app - The directory to install into.
+ */
+async function checkBundler(browser, bundler, tarball, app) {
+  const { id, name, packages, devServerNeedsExclude } = bundler;
   await cp(fixture, app, {
     recursive: true,
     filter: (source) => !/[/\\](node_modules|dist)$/.test(source),
   });
-  await run("npm", ["install", "--no-audit", "--no-fund", tarball], app);
-  await run("npm", ["run", "build:vite"], app);
-  await run("npm", ["run", "build:webpack"], app);
-
-  const browser = await chromium.launch();
-  try {
-    await checkProductionBuild(browser, "Vite production build", join(app, "dist", "vite"));
-    await checkProductionBuild(browser, "webpack production build", join(app, "dist", "webpack"));
-    for (const [name, args] of DEV_SERVER_CONFIGS) {
-      const dev = await startViteDevServer(app, args);
-      try {
-        await checkRoundTrip(browser, dev.url);
-        console.log(`ok - Vite dev server ${name} serves a working worker`);
-      } finally {
-        await dev.close();
-      }
-    }
-  } finally {
-    await browser.close();
+  await run("npm", ["install", "--no-audit", "--no-fund", tarball, ...packages], app);
+  await run("npm", ["run", `build:${id}`], app);
+  await checkProductionBuild(browser, `${name} production build`, join(app, "dist", id));
+  if (devServerNeedsExclude !== undefined) {
+    await checkViteDevServer(browser, name, app, devServerNeedsExclude);
   }
-} catch (error) {
-  failed = true;
-  console.error(error);
-  console.error(`\nThe installed fixture is left in ${workDir} for inspection.`);
+}
+
+const requested = process.argv.slice(2);
+const unknown = requested.filter((id) => !BUNDLERS.some((bundler) => bundler.id === id));
+if (unknown.length > 0) {
+  throw new Error(`no such bundler: ${unknown.join(", ")}`);
+}
+const selected = BUNDLERS.filter(({ id }) => requested.length === 0 || requested.includes(id));
+
+const workDir = await mkdtemp(join(tmpdir(), "consumer-fixture-"));
+// `npm pack` prints the tarball's file name as the last line of its output.
+const packed = await run("npm", ["pack", "--pack-destination", workDir], root);
+const tarball = join(workDir, packed.trim().split("\n").at(-1) ?? "");
+
+let failed = false;
+const browser = await chromium.launch();
+try {
+  for (const bundler of selected) {
+    const app = join(workDir, bundler.name.toLowerCase().replace(" ", "-"));
+    try {
+      await checkBundler(browser, bundler, tarball, app);
+    } catch (error) {
+      failed = true;
+      console.error(`not ok - ${bundler.name}:`, error);
+      console.error(`The installed fixture is left in ${app} for inspection.`);
+    }
+  }
+} finally {
+  await browser.close();
 }
 if (!failed) {
   await rm(workDir, { recursive: true, force: true });
