@@ -74,6 +74,7 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5, // 5 minutes
+      gcTime: 1000 * 60 * 60 * 24, // 24 hours, the default `maxAge`
     },
   },
 });
@@ -81,9 +82,11 @@ export const queryClient = new QueryClient({
 export const persister = createSharedWorkerPersister({ key: APP_NAME });
 ```
 
-Two things there are worth pausing on.
+Three things there are worth pausing on.
 
 `staleTime` decides whether any of this pays off. It defaults to `0`, which makes every query stale the moment it mounts: the restored cache is replaced by a network response before anyone sees it, and nothing is served from the shared cache at all. Set it to however long your data can be allowed to go without a refetch — five minutes is a reasonable place to start. TanStack's [important defaults](https://tanstack.com/query/latest/docs/framework/react/guides/important-defaults) and [React Query as a state manager](https://tkdodo.eu/blog/react-query-as-a-state-manager) both go further into this.
+
+`gcTime` is how long a query nothing is using stays in a tab's cache. At its default of 5 minutes, a tab left idle drops queries from the shared entry as well as from its own memory, so keep it at least as long as the `maxAge` you persist with, which is 24 hours unless you change it; see [When a query is garbage collected](docs/how-sharing-works.md#when-a-query-is-garbage-collected).
 
 `key` names the entry the whole dehydrated cache is written to. Applications that serve the same worker asset share one store, so a `key` of your own keeps this app out of another's data. To have a store of your own rather than an entry in a shared one, pass `namespace: APP_NAME` as well — it gives this application a worker to itself; see [Which tabs share a worker](docs/how-sharing-works.md#which-tabs-share-a-worker).
 
@@ -111,6 +114,7 @@ export const queryClient = new QueryClient({
   defaultOptions: {
     queries: {
       staleTime: 1000 * 60 * 5, // 5 minutes
+      gcTime: 1000 * 60 * 60 * 24, // 24 hours, the default `maxAge`
     },
   },
 });
@@ -154,6 +158,7 @@ If the second tab fetches anyway, these are the usual reasons, in the order wort
 - **`persister.mode` is `"noop"`.** No worker was built, and nothing is being persisted or shared. Usually the browser has no `SharedWorker` — see [Browser support](docs/browser-support.md).
 - **The console reports that the worker failed to load.** The worker asset didn't reach your build's output, so its URL 404s. [Bundler requirements](docs/bundlers.md) covers which bundlers emit it and what to do when yours doesn't.
 - **Nothing is reported and `mode` is `"shared-worker"`.** The cache is being shared and the queries are refetching on top of it, which is what a `staleTime` of `0` does. Check that the client from step 2 is the one the app is rendering with.
+- **It only happens once a tab has been idle for a few minutes.** A `gcTime` shorter than `maxAge` lets that tab [drop queries from the shared entry](docs/how-sharing-works.md#when-a-query-is-garbage-collected). Check the client for this too.
 
 Try a production build as well as the dev server. Dependencies are resolved differently in each, so the worker asset can be emitted correctly by one and not the other. On Vite 7 or older the dev server needs one setting to find it; see [Vite's dev server](docs/bundlers.md#vites-dev-server).
 

@@ -27,6 +27,8 @@ export const queryClient = new QueryClient({
 await queryPersister.restoreQueries(queryClient);
 ```
 
+`gcTime` can stay at its default here. A tab that garbage collects a query leaves the stored entry in place, where the whole-cache persister would [drop it for every tab](how-sharing-works.md#when-a-query-is-garbage-collected).
+
 Use this _instead of_ `PersistQueryClientProvider` and `createSharedWorkerPersister`, not alongside them; running both persists the same data twice under different keys. Note that the API it wraps is marked experimental by TanStack and its shape may change in a minor release, which is why this one carries the same prefix on its name.
 
 ## Removing stale entries

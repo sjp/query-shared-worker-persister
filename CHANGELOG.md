@@ -32,6 +32,9 @@ version on npm instead.
   `onError`). `CreateSharedWorkerPersisterOptions` and `CreateSharedWorkerQueryPersisterOptions`
   are now built from it, so these options show the full documentation from
   `CreateSharedWorkerStorageOptions` in editors.
+- The documentation now covers `gcTime`: at its default of 5 minutes, a tab left idle removes queries
+  from the shared entry for every tab. The getting-started code sets it to 24 hours, to match the
+  default `maxAge`.
 
 ### Changed
 
