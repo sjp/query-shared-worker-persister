@@ -6,7 +6,18 @@ The worker ships as a second file, `dist/cache.worker.js`, and the bundle loads 
 new SharedWorker(new URL("./cache.worker.js", import.meta.url), { type: "module" });
 ```
 
-Your bundler has to recognise that pattern _inside a dependency in `node_modules`_, copy the file into your output, and rewrite the URL to point at the copy. Vite and webpack 5 do this, as do bundlers built on the same convention (Rspack, Parcel 2). Plain esbuild, older bundlers, and serving the package straight from `node_modules` with no build step do not: the URL then resolves to something that isn't there.
+Your bundler has to recognise that pattern _inside a dependency in `node_modules`_, copy the file into your output, and rewrite the URL to point at the copy. Vite, webpack 5, Rspack and Parcel 2 do this. Plain esbuild, older bundlers, and serving the package straight from `node_modules` with no build step do not: the URL then resolves to something that isn't there.
+
+These versions are tested in Chromium, by installing the package into a small app and sharing a value between two pages:
+
+| Bundler | Production build               | Dev server                                                     |
+| ------- | ------------------------------ | -------------------------------------------------------------- |
+| Vite    | 5, 7 and 8                     | 8, and 5 and 7 with [the setting they need](#vites-dev-server) |
+| webpack | 5                              | Untested                                                       |
+| Rspack  | 1 and 2                        | Untested                                                       |
+| Parcel  | 2, with [its setting](#parcel) | Untested                                                       |
+
+Other versions, including Vite 4 and 6, and frameworks built on these bundlers are likely to behave the same but aren't tested.
 
 Two more constraints on the emitted file:
 

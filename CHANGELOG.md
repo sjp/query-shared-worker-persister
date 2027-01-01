@@ -24,9 +24,10 @@ version on npm instead.
 - The bundler requirements in the documentation now say what Vite needs: nothing on Vite 8, in production
   builds or on the dev server, while the dev server of Vite 7 and older pre-bundles the package
   without its worker and needs `optimizeDeps: { exclude: ["@sjpnz/query-shared-worker-persister"] }`.
-  CI now checks every change against real Vite and webpack 5 consumer builds and the Vite dev
-  server, installing the packed tarball and confirming in a browser that the emitted worker loads
-  and is shared between pages.
+  CI now checks every change against real consumer builds with Vite 5, 7 and 8, webpack 5, Rspack 1
+  and 2, and Parcel 2, and against Vite's dev server, installing the packed tarball and confirming
+  in a browser that the emitted worker loads and is shared between pages. The documentation lists
+  which versions are tested.
 - `SharedWorkerConnectionOptions` is now exported: the options both persister factories pass
   through to their storage (`timeoutMs`, `namespace`, `workerUrl`, `signal`, `port` and
   `onError`). `CreateSharedWorkerPersisterOptions` and `CreateSharedWorkerQueryPersisterOptions`
