@@ -39,6 +39,9 @@ version on npm instead.
   also restores and deletes the entries of one with the prefix `app-admin` on the same worker.
 - The bundler requirements now say what a Content Security Policy has to allow: `worker-src 'self'`, or
   the `child-src`, `script-src` or `default-src` browsers use in its absence.
+- A guide to [logging out](docs/logout.md), with code for both persisters that stops every tab saving,
+  removes what was saved and keeps one user's queries from reaching the next. The browser tests run
+  that code.
 
 ### Changed
 

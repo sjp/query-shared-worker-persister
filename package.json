@@ -64,7 +64,7 @@
     "provenance": true
   },
   "scripts": {
-    "build": "tsc && tsc -p src/worker && tsc -p tsconfig.node.json && tsdown",
+    "build": "tsc && tsc -p src/worker && tsc -p docs/logout-recipe && tsc -p tsconfig.node.json && tsdown",
     "check": "npm run fmt:check && npm run lint",
     "check:fix": "npm run fmt:fix && npm run lint:fix",
     "check:package": "node scripts/check-worker-bundle.mjs && publint && attw --pack . --profile esm-only",
@@ -83,6 +83,7 @@
   "devDependencies": {
     "@arethetypeswrong/cli": "^0.18.5",
     "@tanstack/query-async-storage-persister": "^5.103.0",
+    "@tanstack/query-broadcast-client-experimental": "^5.103.0",
     "@tanstack/query-core": "^5.103.0",
     "@tanstack/query-persist-client-core": "^5.103.0",
     "@types/node": "^26.6.11",

@@ -59,4 +59,4 @@ try {
 }
 ```
 
-Either way, only the entry as it stands is removed: a tab that is still persisting writes it again with its next save.
+Either way, only the entry as it stands is removed: a tab that is still persisting writes it again with its next save. [Logging out](logout.md) shows how to stop them all first.

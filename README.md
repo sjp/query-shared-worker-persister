@@ -176,12 +176,15 @@ The shared store is readable by any script on the origin. Nothing about the work
 
 Treat it accordingly: don't persist anything you would not put in `localStorage`. Access tokens are the headline use case for this package and are a reasonable fit wherever you would already accept them in `localStorage`, but that is a decision worth making deliberately rather than inheriting from the example. To keep particular queries out of the shared store, exclude them with TanStack's `shouldDehydrateQuery`, or strip them in the persister's `serialize` hook.
 
+The store also outlives the tab that logs out, and other open tabs can write to it afterwards. [Logging out](docs/logout.md) has the code that clears it, for both persisters, and keeps one user's queries from reaching the next.
+
 ## Guides
 
 Nothing here is needed to get started. Each guide in [`docs/`](docs) stands on its own; read the one that matches what you are doing.
 
 - [Other frameworks](docs/other-frameworks.md): wiring the persister up without React's provider.
 - [Per-query persistence](docs/per-query-persistence.md): an entry per query rather than one for the whole cache, [removing stale entries](docs/per-query-persistence.md#removing-stale-entries), and [what the wrapper does with `prefix`](docs/per-query-persistence.md#what-the-wrapper-does-with-prefix).
+- [Logging out](docs/logout.md): removing a user's queries from the worker and from every open tab.
 - [Bundler requirements](docs/bundlers.md): which bundlers emit the worker, [Vite's dev server](docs/bundlers.md#vites-dev-server), [Parcel's setting](docs/bundlers.md#parcel), [what a Content Security Policy has to allow](docs/bundlers.md#content-security-policy), and [hosting the worker yourself](docs/bundlers.md#hosting-the-worker-yourself).
 - [Browser support](docs/browser-support.md): the no-op fallback, a worker that fails or goes away, and [server-side rendering](docs/browser-support.md#server-side-rendering).
 - [Disposal](docs/disposal.md): releasing a persister's connection with `dispose()`, `using` or an `AbortSignal`.

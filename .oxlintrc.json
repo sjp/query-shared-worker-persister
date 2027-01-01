@@ -78,5 +78,13 @@
     // The fake `SharedWorker`s the tests install have to be constructible with
     // `new`, so a constructor-only (or empty) class is the right shape for them.
     "typescript/no-extraneous-class": ["deny", { "allowConstructorOnly": true, "allowEmpty": true }]
-  }
+  },
+  "overrides": [
+    {
+      // The messages here go to a `BroadcastChannel`, whose `postMessage` takes no
+      // `targetOrigin`; the rule takes it for a window's.
+      "files": ["docs/logout-recipe/**"],
+      "rules": { "unicorn/require-post-message-target-origin": "off" }
+    }
+  ]
 }

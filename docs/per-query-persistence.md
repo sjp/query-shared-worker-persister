@@ -53,6 +53,8 @@ setInterval(() => {
 
 It only removes keys under this persister's `prefix`, so every app sharing a worker needs to collect its own. Each pass transfers this app's entries across the port and deserialises them, so pick an interval comparable to `maxAge` rather than seconds; running it in every open tab is harmless, since deleting a key that another tab already removed does nothing.
 
+To remove a user's entries when they log out, see [Logging out](logout.md): `queryClient.clear()` leaves them in place.
+
 ## When a write fails
 
 A query never fails because its cache entry couldn't be written. When the worker can't store or remove an entry — a timeout, a worker that went away, a persister that was disposed — the persister reports the failure and carries on: a query whose stored entry is expired or unreadable still runs its `queryFn` when that entry can't be removed, and a fetch whose result can't be saved raises no unhandled rejection.

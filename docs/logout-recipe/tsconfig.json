@@ -1,0 +1,19 @@
+{
+  // The code shown in docs/logout.md, checked against the sources under the names
+  // an application imports them by. None of it ships, so it needs no isolated
+  // declarations.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    // A page's globals only: in the root config's mix with a worker's, a listener
+    // for a page event is handed a plain `Event`.
+    "lib": ["ES2022", "ES2024.Promise", "ESNext.Disposable", "DOM", "DOM.Iterable"],
+    "declaration": false,
+    "isolatedDeclarations": false,
+    "paths": {
+      "@sjpnz/query-shared-worker-persister": ["../../src/index.ts"],
+      "@sjpnz/query-shared-worker-persister/query-persister": ["../../src/query-persister.ts"],
+      "@tanstack/react-query": ["../../node_modules/@tanstack/query-core/build/modern/index.d.ts"]
+    }
+  },
+  "include": ["."]
+}
